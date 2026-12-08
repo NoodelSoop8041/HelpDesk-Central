@@ -18,3 +18,33 @@ def client():
     with TestClient(app) as test_client:
         yield test_client
     Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture
+def authenticated_client(client, monkeypatch):
+    monkeypatch.setenv(
+        "JWT_SECRET_KEY",
+        "test-only-secret-key-for-helpdesk-backend",
+    )
+    monkeypatch.setenv("JWT_ALGORITHM", "HS256")
+    monkeypatch.setenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "30")
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Test User",
+            "email": "test.user@example.com",
+            "password": "test-password-for-auth-fixture",
+        },
+    )
+    assert registration.status_code == 201
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "test.user@example.com",
+            "password": "test-password-for-auth-fixture",
+        },
+    )
+    assert login.status_code == 200
+    client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+    return client

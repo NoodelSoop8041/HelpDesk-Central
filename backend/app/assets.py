@@ -3,15 +3,19 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.database import get_db
-from app.models import Asset
+from app.models import Asset, User
 from app.schemas import AssetCreate, AssetRead
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
 
 @router.get("", response_model=list[AssetRead])
-def list_assets(db: Session = Depends(get_db)) -> list[Asset]:
+def list_assets(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[Asset]:
     return list(
         db.scalars(select(Asset).order_by(Asset.asset_tag, Asset.id))
     )
@@ -22,7 +26,11 @@ def list_assets(db: Session = Depends(get_db)) -> list[Asset]:
     response_model=AssetRead,
     status_code=status.HTTP_201_CREATED,
 )
-def create_asset(payload: AssetCreate, db: Session = Depends(get_db)) -> Asset:
+def create_asset(
+    payload: AssetCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Asset:
     asset = Asset(**payload.model_dump())
     db.add(asset)
     try:

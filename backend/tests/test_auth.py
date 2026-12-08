@@ -347,3 +347,61 @@ def test_protected_dependency_rejects_invalid_tokens(
     )
 
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "authorized_status"),
+    [
+        ("GET", "/api/tickets", None, 200),
+        ("GET", "/api/tickets/999", None, 404),
+        (
+            "POST",
+            "/api/tickets",
+            {
+                "title": "Authenticated ticket",
+                "description": "Created with a bearer token.",
+                "requester": "Test User",
+            },
+            201,
+        ),
+        (
+            "PATCH",
+            "/api/tickets/999/status",
+            {"status": "Resolved"},
+            404,
+        ),
+        ("GET", "/api/assets", None, 200),
+        (
+            "POST",
+            "/api/assets",
+            {"asset_tag": "AUTH-1001", "name": "Authenticated laptop"},
+            201,
+        ),
+    ],
+)
+def test_ticket_and_asset_routes_require_valid_bearer_token(
+    authenticated_client: TestClient,
+    method: str,
+    path: str,
+    payload: dict[str, str] | None,
+    authorized_status: int,
+) -> None:
+    valid_authorization = authenticated_client.headers.pop("Authorization")
+
+    unauthenticated = authenticated_client.request(method, path, json=payload)
+    invalid_token = authenticated_client.request(
+        method,
+        path,
+        json=payload,
+        headers={"Authorization": "Bearer not-a-valid-token"},
+    )
+    authenticated = authenticated_client.request(
+        method,
+        path,
+        json=payload,
+        headers={"Authorization": valid_authorization},
+    )
+
+    assert unauthenticated.status_code == 401
+    assert invalid_token.status_code == 401
+    assert authenticated.status_code == authorized_status
