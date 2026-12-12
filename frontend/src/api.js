@@ -168,6 +168,37 @@ export async function getTickets() {
   return tickets;
 }
 
+export async function getCurrentUser() {
+  const user = await request("/api/auth/me");
+  if (
+    !user ||
+    typeof user !== "object" ||
+    !["employee", "technician", "administrator"].includes(user.role)
+  ) {
+    throw new Error("The API returned unexpected account information.");
+  }
+  return user;
+}
+
+export async function getTechnicianTickets() {
+  const tickets = await request("/api/technician/tickets");
+  if (!Array.isArray(tickets)) {
+    throw new Error("The API returned an unexpected technician ticket list.");
+  }
+  return tickets;
+}
+
+export async function getTechnicianTicket(ticketId) {
+  if (!Number.isSafeInteger(ticketId) || ticketId < 1) {
+    throw new Error("A valid ticket ID is required.");
+  }
+  const ticket = await request(`/api/technician/tickets/${ticketId}`);
+  if (!ticket || typeof ticket !== "object" || Array.isArray(ticket)) {
+    throw new Error("The API returned an unexpected ticket.");
+  }
+  return ticket;
+}
+
 export async function getTicketStats() {
   const stats = await request("/api/tickets/stats");
   const countFields = [

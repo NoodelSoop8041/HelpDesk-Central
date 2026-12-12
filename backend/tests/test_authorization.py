@@ -362,6 +362,7 @@ def test_role_management_is_administrator_only(
 
 def protected_requests() -> list[tuple[str, str, dict[str, Any] | None]]:
     return [
+        ("GET", "/api/auth/me", None),
         ("GET", "/api/tickets", None),
         ("GET", "/api/technician/tickets", None),
         ("GET", "/api/technician/tickets/1", None),
@@ -426,9 +427,10 @@ def test_technician_role_change_takes_effect_for_existing_token(
 ) -> None:
     set_current_user_role(UserRole.TECHNICIAN)
 
-    response = authenticated_client.get("/api/tickets")
+    response = authenticated_client.get("/api/auth/me")
 
     assert response.status_code == 200
+    assert response.json()["role"] == "technician"
 
 
 @pytest.mark.parametrize(

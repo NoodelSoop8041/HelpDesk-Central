@@ -43,6 +43,15 @@ describe("App authentication navigation", () => {
           expires_in: 1800,
         });
       }
+      if (url.endsWith("/api/auth/me")) {
+        return apiResponse({
+          id: 1,
+          full_name: "Taylor Employee",
+          email: "taylor@example.com",
+          role: "employee",
+          created_at: "2026-01-01T00:00:00Z",
+        });
+      }
       if (url.endsWith("/api/tickets/stats")) {
         return apiResponse({
           total_tickets: 0,
@@ -101,16 +110,8 @@ describe("App authentication navigation", () => {
     );
     setPath("/");
     fetchMock.mockImplementation(async (url) => {
-      if (url.endsWith("/api/tickets")) {
+      if (url.endsWith("/api/auth/me")) {
         return apiResponse({ detail: "Not authenticated." }, 401);
-      }
-      if (url.endsWith("/api/tickets/stats")) {
-        return apiResponse({
-          total_tickets: 0,
-          open_tickets: 0,
-          in_progress_tickets: 0,
-          resolved_tickets: 0,
-        });
       }
       throw new Error(`Unexpected request: ${url}`);
     });

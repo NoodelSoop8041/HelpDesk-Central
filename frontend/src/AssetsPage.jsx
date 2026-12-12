@@ -50,7 +50,7 @@ function validateForm(form) {
   return errors;
 }
 
-function AssetsPage({ isUserAuthenticated, onLogout }) {
+function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
   const [assets, setAssets] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -209,6 +209,12 @@ function AssetsPage({ isUserAuthenticated, onLogout }) {
             <span className="nav-icon dashboard-icon" aria-hidden="true" />
             Dashboard
           </a>
+          {["technician", "administrator"].includes(userRole) && (
+            <a className="nav-link" href="/technician">
+              <span className="nav-icon ticket-icon" aria-hidden="true" />
+              Technician tickets
+            </a>
+          )}
           <a className="nav-link active" href="/assets" aria-current="page">
             <span className="nav-icon asset-icon" aria-hidden="true" />
             Assets

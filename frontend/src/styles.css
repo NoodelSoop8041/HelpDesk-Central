@@ -1679,3 +1679,139 @@ h1 {
     font-size: 10px;
   }
 }
+
+.technician-queue-note {
+  margin: -10px 0 18px;
+  color: #71808e;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.technician-ticket-panel {
+  min-width: 0;
+}
+
+.ticket-table.technician-ticket-table {
+  min-width: 930px;
+}
+
+.technician-ticket-table .ticket-title-cell {
+  min-width: 220px;
+  max-width: 340px;
+}
+
+.technician-ticket-table .ticket-title-cell span {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ticket-status-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 650;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+
+.ticket-status-badge.status-open {
+  border-color: #d8eaf2;
+  background: #f1f8fb;
+  color: #3e7898;
+}
+
+.ticket-status-badge.status-in-progress {
+  border-color: #f3e7c9;
+  background: #fff9ec;
+  color: #9b742c;
+}
+
+.ticket-status-badge.status-resolved {
+  border-color: #dceee6;
+  background: #f3faf6;
+  color: #398363;
+}
+
+.technician-detail-button {
+  min-height: 32px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.technician-empty-state {
+  padding: 30px 20px;
+  text-align: center;
+}
+
+.technician-empty-state h2 {
+  margin: 0 0 7px;
+  color: #33424e;
+  font-size: 15px;
+}
+
+.technician-empty-state p {
+  margin: 0;
+  color: #71808e;
+  font-size: 12px;
+}
+
+.technician-detail-panel {
+  margin-top: 20px;
+}
+
+.technician-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 20px 0 0;
+}
+
+.technician-detail-grid dt {
+  margin-bottom: 5px;
+  color: #8b97a2;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.technician-detail-grid dd {
+  margin: 0;
+  color: #33424e;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.technician-detail-description {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 700px) {
+  .technician-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .technician-detail-description {
+    grid-column: auto;
+  }
+}
+
+.account-state {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background: #f5f7fa;
+  padding: 24px;
+}
+
+.account-state .data-state {
+  width: min(620px, 100%);
+  margin-bottom: 0;
+  padding: 22px;
+}
