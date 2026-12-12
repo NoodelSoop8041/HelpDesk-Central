@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { storeAccessToken } from "./api.js";
 import AssetsPage from "./AssetsPage.jsx";
 
 const fetchMock = vi.fn();
@@ -21,9 +22,15 @@ function apiResponse(data, status = 200) {
   };
 }
 
-function renderAssetsPage() {
+function renderAssetsPage(isUserAuthenticated = false) {
+  if (isUserAuthenticated) {
+    storeAccessToken("test.jwt.token", 1800);
+  }
   return render(
-    <AssetsPage isUserAuthenticated={false} onLogout={vi.fn()} />,
+    <AssetsPage
+      isUserAuthenticated={isUserAuthenticated}
+      onLogout={vi.fn()}
+    />,
   );
 }
 
@@ -41,12 +48,14 @@ async function fillRequiredFields(user, values = {}) {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -88,14 +97,33 @@ describe("AssetsPage", () => {
         screen.getByRole("columnheader", { name: column }),
       ).toBeInTheDocument();
     }
-    for (const field of [
-      "Device type",
-      "Manufacturer",
-      "Model",
-      "Serial number",
-    ]) {
-      expect(screen.getByLabelText(field)).toBeRequired();
-    }
+    expect(screen.getByText(/to add or edit equipment\./))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add asset" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("does not show edit actions to unauthenticated visitors", async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse([
+        {
+          id: 21,
+          device_type: "Laptop",
+          manufacturer: "Lenovo",
+          model: "ThinkPad T14",
+          serial_number: "SN-1001",
+          status: "Available",
+        },
+      ]),
+    );
+    renderAssetsPage();
+
+    expect(
+      await screen.findByRole("cell", { name: "SN-1001" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit SN-1001" }),
+    ).not.toBeInTheDocument();
   });
 
   it("registers an asset and refreshes the inventory", async () => {
@@ -120,14 +148,19 @@ describe("AssetsPage", () => {
           : [],
       );
     });
-    renderAssetsPage();
+    renderAssetsPage(true);
+
+    expect(
+      await screen.findByText("No assets have been registered yet."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add asset" }));
 
     await fillRequiredFields(user);
     await user.selectOptions(screen.getByLabelText("Status"), "Assigned");
-    await user.click(screen.getByRole("button", { name: "Register asset" }));
+    await user.click(screen.getByRole("button", { name: "Create asset" }));
 
     expect(
-      await screen.findByText("Asset SN-1001 registered successfully."),
+      await screen.findByText("Asset SN-1001 created successfully."),
     ).toBeInTheDocument();
     expect(
       await screen.findByRole("cell", { name: "ThinkPad T14" }),
@@ -141,6 +174,7 @@ describe("AssetsPage", () => {
       ([, options]) => options?.method === "POST",
     );
     expect(createRequest[0]).toBe("http://localhost:8000/api/assets");
+    expect(createRequest[1].headers.Authorization).toBe("Bearer test.jwt.token");
     expect(JSON.parse(createRequest[1].body)).toEqual({
       device_type: "Laptop",
       manufacturer: "Lenovo",
@@ -148,7 +182,68 @@ describe("AssetsPage", () => {
       serial_number: "SN-1001",
       status: "Assigned",
     });
-    expect(screen.getByLabelText("Device type")).toHaveValue("");
+    expect(screen.queryByLabelText("Device type")).not.toBeInTheDocument();
+  });
+
+  it("edits an asset and displays the refreshed inventory record", async () => {
+    const user = userEvent.setup();
+    const originalAsset = {
+      id: 21,
+      device_type: "Laptop",
+      manufacturer: "Lenovo",
+      model: "ThinkPad T14",
+      serial_number: "SN-1001",
+      status: "Available",
+      created_at: "2026-11-22T20:00:00Z",
+      updated_at: "2026-11-22T20:00:00Z",
+    };
+    const updatedAsset = {
+      ...originalAsset,
+      model: "ThinkPad T16",
+      status: "Retired",
+      updated_at: "2026-11-22T21:00:00Z",
+    };
+    let inventoryRequestCount = 0;
+    fetchMock.mockImplementation(async (_url, options = {}) => {
+      if (options.method === "PATCH") {
+        return apiResponse(updatedAsset);
+      }
+      inventoryRequestCount += 1;
+      return apiResponse([
+        inventoryRequestCount === 1 ? originalAsset : updatedAsset,
+      ]);
+    });
+    renderAssetsPage(true);
+
+    expect(
+      await screen.findByRole("cell", { name: "ThinkPad T14" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit SN-1001" }));
+    expect(screen.getByLabelText("Model")).toHaveValue("ThinkPad T14");
+    await user.clear(screen.getByLabelText("Model"));
+    await user.type(screen.getByLabelText("Model"), "ThinkPad T16");
+    await user.selectOptions(screen.getByLabelText("Status"), "Retired");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await screen.findByText("Asset SN-1001 updated successfully."),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("cell", { name: "ThinkPad T16" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Retired")).toHaveClass("asset-status");
+
+    const updateRequest = fetchMock.mock.calls.find(
+      ([, options]) => options?.method === "PATCH",
+    );
+    expect(updateRequest[0]).toBe("http://localhost:8000/api/assets/21");
+    expect(JSON.parse(updateRequest[1].body)).toEqual({
+      device_type: "Laptop",
+      manufacturer: "Lenovo",
+      model: "ThinkPad T16",
+      serial_number: "SN-1001",
+      status: "Retired",
+    });
   });
 
   it("shows API errors and can retry loading the inventory", async () => {
@@ -179,10 +274,12 @@ describe("AssetsPage", () => {
           )
         : apiResponse([]),
     );
-    renderAssetsPage();
+    renderAssetsPage(true);
 
+    await screen.findByText("No assets have been registered yet.");
+    await user.click(screen.getByRole("button", { name: "Add asset" }));
     await fillRequiredFields(user);
-    await user.click(screen.getByRole("button", { name: "Register asset" }));
+    await user.click(screen.getByRole("button", { name: "Create asset" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That serial number is already registered. Use a unique serial number.",
@@ -190,12 +287,36 @@ describe("AssetsPage", () => {
     expect(screen.getByLabelText("Serial number")).toHaveValue("SN-1001");
   });
 
+  it("shows API failures and keeps the entered asset details", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (_url, options = {}) =>
+      options.method === "POST"
+        ? apiResponse({ detail: "Asset service unavailable." }, 503)
+        : apiResponse([]),
+    );
+    renderAssetsPage(true);
+
+    await screen.findByText("No assets have been registered yet.");
+    await user.click(screen.getByRole("button", { name: "Add asset" }));
+    await fillRequiredFields(user);
+    await user.click(screen.getByRole("button", { name: "Create asset" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The asset service is temporarily unavailable.",
+    );
+    expect(screen.getByLabelText("Serial number")).toHaveValue("SN-1001");
+    expect(screen.getByRole("heading", { name: "Add asset" }))
+      .toBeInTheDocument();
+  });
+
   it("prevents submission when a required value is blank", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(apiResponse([]));
-    renderAssetsPage();
+    renderAssetsPage(true);
 
-    const submitButton = screen.getByRole("button", { name: "Register asset" });
+    await screen.findByText("No assets have been registered yet.");
+    await user.click(screen.getByRole("button", { name: "Add asset" }));
+    const submitButton = screen.getByRole("button", { name: "Create asset" });
     expect(submitButton).toBeDisabled();
     await user.type(screen.getByLabelText("Device type"), "Laptop");
     expect(submitButton).toBeDisabled();
@@ -219,14 +340,20 @@ describe("AssetsPage", () => {
       }
       return apiResponse([]);
     });
-    renderAssetsPage();
+    renderAssetsPage(true);
 
+    await screen.findByText("No assets have been registered yet.");
+    await user.click(screen.getByRole("button", { name: "Add asset" }));
     await fillRequiredFields(user);
-    await user.click(screen.getByRole("button", { name: "Register asset" }));
+    await user.click(screen.getByRole("button", { name: "Create asset" }));
 
     expect(
-      screen.getByRole("button", { name: "Registering asset…" }),
+      screen.getByRole("button", { name: "Saving asset…" }),
     ).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Add asset" }));
+    expect(
+      fetchMock.mock.calls.filter(([, options]) => options?.method === "POST"),
+    ).toHaveLength(1);
     resolveCreate(
       apiResponse({
         id: 22,
@@ -242,7 +369,7 @@ describe("AssetsPage", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("button", { name: "Registering asset…" }),
+        screen.queryByRole("button", { name: "Saving asset…" }),
       ).not.toBeInTheDocument();
     });
   });

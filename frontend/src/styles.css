@@ -770,6 +770,23 @@ h1 {
   margin-bottom: 20px;
 }
 
+.asset-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.asset-access-notice {
+  margin: 0 0 12px;
+  color: #71808e;
+  font-size: 11px;
+}
+
+.asset-access-notice a {
+  color: #176b87;
+  font-weight: 650;
+}
+
 .asset-table-scroll {
   overflow-x: auto;
   margin-top: 12px;
@@ -821,6 +838,11 @@ h1 {
   color: #397c64;
   font-size: 10px;
   padding: 4px 8px;
+}
+
+.asset-edit-button {
+  min-height: 30px;
+  padding: 0 10px;
 }
 
 .asset-table-empty {
@@ -886,6 +908,7 @@ h1 {
 .asset-form-actions {
   display: flex;
   grid-column: 1 / -1;
+  gap: 10px;
   justify-content: flex-end;
 }
 
@@ -1008,6 +1031,10 @@ h1 {
 
   .asset-panel {
     grid-column: auto;
+  }
+
+  .asset-form {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

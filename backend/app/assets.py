@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.database import get_db
 from app.models import HardwareAsset
 from app.schemas import (
@@ -53,6 +54,7 @@ def list_assets(db: Session = Depends(get_db)) -> list[HardwareAsset]:
     "",
     response_model=HardwareAssetRead,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(get_current_user)],
 )
 def create_asset(
     payload: HardwareAssetCreate,
@@ -76,7 +78,11 @@ def get_asset(asset_id: int, db: Session = Depends(get_db)) -> HardwareAsset:
     return asset
 
 
-@router.patch("/{asset_id}", response_model=HardwareAssetRead)
+@router.patch(
+    "/{asset_id}",
+    response_model=HardwareAssetRead,
+    dependencies=[Depends(get_current_user)],
+)
 def update_asset(
     asset_id: int,
     payload: HardwareAssetUpdate,

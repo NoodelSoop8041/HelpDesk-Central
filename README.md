@@ -161,7 +161,7 @@ Example response:
 
 Configure `JWT_SECRET_KEY` with a randomly generated value of at least 32 characters. `JWT_ALGORITHM` defaults to `HS256` (only HMAC SHA-2 algorithms are accepted), and `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` defaults to `30` and must be between 1 and 1440. If the secret is missing or invalid, login and token-authenticated dependencies return HTTP 503; ticket endpoints and other unrelated API functionality remain available.
 
-Authenticated routes can use the reusable `get_current_user` dependency. Send a token using `Authorization: Bearer <access_token>`. Ticket and asset routes are currently public and do not yet require authentication.
+Authenticated routes can use the reusable `get_current_user` dependency. Send a token using `Authorization: Bearer <access_token>`. Ticket routes and asset listing are public; creating or editing assets requires a valid bearer token.
 
 ## Asset Inventory
 
@@ -174,14 +174,14 @@ Open <http://localhost:5173/assets> or select **Assets** in the dashboard naviga
 | `GET` | `/api/assets/{asset_id}` | Retrieve an asset |
 | `PATCH` | `/api/assets/{asset_id}` | Update the provided asset fields |
 
-Missing or blank required values and unsupported statuses return HTTP 422. Duplicate serial numbers return HTTP 409, and requests for an unknown asset ID return HTTP 404. These asset endpoints are currently unauthenticated: the application has reusable JWT authentication, but the asset router does not require it. Restrict access before exposing this API beyond a trusted environment.
+Missing or blank required values and unsupported statuses return HTTP 422. Duplicate serial numbers return HTTP 409, and requests for an unknown asset ID return HTTP 404. Listing assets is public. Creating and editing assets require a valid bearer token from employee login; currently any authenticated employee can manage assets because the application does not yet define inventory-specific roles.
 
 Example requests (run from PowerShell using `curl.exe`):
 
 ```powershell
-curl.exe -X POST http://localhost:8000/api/assets -H "Content-Type: application/json" -d '{"device_type":"Laptop","manufacturer":"Lenovo","model":"ThinkPad T14","serial_number":"SN-1001"}'
+curl.exe -X POST http://localhost:8000/api/assets -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"device_type":"Laptop","manufacturer":"Lenovo","model":"ThinkPad T14","serial_number":"SN-1001"}'
 curl.exe http://localhost:8000/api/assets
-curl.exe -X PATCH http://localhost:8000/api/assets/1 -H "Content-Type: application/json" -d '{"status":"Retired"}'
+curl.exe -X PATCH http://localhost:8000/api/assets/1 -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"status":"Retired"}'
 ```
 
 The `hardware_assets` table is created by the existing SQLAlchemy `create_all` startup initialization. Existing records in the older `assets` table are not migrated automatically and are not returned by these hardware asset endpoints. `create_all` is not a general schema migration tool, so a migration strategy is needed to move existing inventory records or make future schema changes.
