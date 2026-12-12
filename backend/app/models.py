@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 from enum import Enum as PythonEnum
 
-from sqlalchemy import CheckConstraint, DateTime, Enum as SQLAlchemyEnum
-from sqlalchemy import String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum as SQLAlchemyEnum
+from sqlalchemy import ForeignKey, String, Text, UniqueConstraint, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -11,6 +11,7 @@ from app.enums import (
     HardwareAssetStatus,
     TicketPriority,
     TicketStatus,
+    UserRole,
 )
 
 
@@ -83,18 +84,92 @@ class User(Base):
             "length(trim(full_name)) > 0",
             name="ck_users_full_name_nonempty",
         ),
+        CheckConstraint(
+            "role IN ('employee', 'technician', 'administrator')",
+            name="ck_users_role_valid",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
-    role: Mapped[str] = mapped_column(
-        String(32),
+    role: Mapped[UserRole] = mapped_column(
+        SQLAlchemyEnum(
+            UserRole,
+            name="user_role",
+            native_enum=False,
+            create_constraint=False,
+            values_callable=enum_values,
+            validate_strings=True,
+        ),
         nullable=False,
-        default="employee",
-        server_default="employee",
+        default=UserRole.EMPLOYEE,
+        server_default=UserRole.EMPLOYEE.value,
     )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+    )
+
+
+class UserRoleAudit(Base):
+    __tablename__ = "user_role_audits"
+    __table_args__ = (
+        CheckConstraint(
+            "previous_role IS NULL OR previous_role IN "
+            "('employee', 'technician', 'administrator')",
+            name="ck_user_role_audits_previous_role_valid",
+        ),
+        CheckConstraint(
+            "new_role IN ('employee', 'technician', 'administrator')",
+            name="ck_user_role_audits_new_role_valid",
+        ),
+        CheckConstraint(
+            "source IN ('admin_api', 'bootstrap_cli')",
+            name="ck_user_role_audits_source_valid",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    actor_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+    )
+    previous_role: Mapped[UserRole | None] = mapped_column(
+        SQLAlchemyEnum(
+            UserRole,
+            name="user_role_audit_previous",
+            native_enum=False,
+            create_constraint=False,
+            values_callable=enum_values,
+            validate_strings=True,
+        ),
+    )
+    new_role: Mapped[UserRole] = mapped_column(
+        SQLAlchemyEnum(
+            UserRole,
+            name="user_role_audit_new",
+            native_enum=False,
+            create_constraint=False,
+            values_callable=enum_values,
+            validate_strings=True,
+        ),
+        nullable=False,
+    )
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

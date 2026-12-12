@@ -1,6 +1,12 @@
 from enum import Enum
 
 
+class UserRole(str, Enum):
+    EMPLOYEE = "employee"
+    TECHNICIAN = "technician"
+    ADMINISTRATOR = "administrator"
+
+
 class TicketPriority(str, Enum):
     LOW = "Low"
     MEDIUM = "Medium"
