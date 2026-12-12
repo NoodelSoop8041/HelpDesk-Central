@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
+from app.database import Base
 from app.migrate import preflight_user_roles
 
 MIGRATION_CONFIG = Path(__file__).resolve().parents[1] / "alembic.ini"
@@ -56,6 +57,36 @@ def create_legacy_users(engine: Engine, roles: tuple[str, ...]) -> None:
             )
 
 
+def create_legacy_ticket(engine: Engine) -> None:
+    metadata = MetaData()
+    tickets = Table(
+        "tickets",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("title", String(200), nullable=False),
+        Column("description", String, nullable=False),
+        Column("requester", String(200), nullable=False),
+        Column("priority", String(20), nullable=False, server_default="Medium"),
+        Column("status", String(20), nullable=False, server_default="Open"),
+        Column("created_at", DateTime(timezone=True), nullable=False),
+        Column("updated_at", DateTime(timezone=True), nullable=False),
+    )
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            tickets.insert().values(
+                id=1,
+                title="Existing ticket",
+                description="Keep this legacy record.",
+                requester="Ambiguous requester",
+                priority="Medium",
+                status="Open",
+                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            )
+        )
+
+
 def upgrade(engine: Engine) -> None:
     config = Config(str(MIGRATION_CONFIG))
     with engine.connect() as connection:
@@ -68,6 +99,7 @@ def test_role_migration_preserves_valid_roles_and_adds_constraints(
 ) -> None:
     engine = create_engine(f"sqlite:///{tmp_path / 'valid-roles.db'}")
     create_legacy_users(engine, ("employee", "technician", "administrator"))
+    create_legacy_ticket(engine)
 
     upgrade(engine)
 
@@ -81,6 +113,33 @@ def test_role_migration_preserves_valid_roles_and_adds_constraints(
             ("administrator", 1),
         ]
         assert inspect(connection).has_table("user_role_audits")
+        ticket = connection.execute(
+            text(
+                "SELECT id, title, requester, submitted_by_user_id "
+                "FROM tickets"
+            )
+        ).one()
+        assert ticket == (1, "Existing ticket", "Ambiguous requester", None)
+        ticket_columns = {
+            column["name"]
+            for column in inspect(connection).get_columns("tickets")
+        }
+        assert "submitted_by_user_id" in ticket_columns
+        owner_column = next(
+            column
+            for column in inspect(connection).get_columns("tickets")
+            if column["name"] == "submitted_by_user_id"
+        )
+        assert owner_column["nullable"] is True
+        assert any(
+            foreign_key["constrained_columns"] == ["submitted_by_user_id"]
+            and foreign_key["referred_table"] == "users"
+            for foreign_key in inspect(connection).get_foreign_keys("tickets")
+        )
+        assert any(
+            index["name"] == "ix_tickets_submitted_by_user_id"
+            for index in inspect(connection).get_indexes("tickets")
+        )
         with pytest.raises(IntegrityError):
             connection.execute(
                 text(
@@ -91,6 +150,32 @@ def test_role_migration_preserves_valid_roles_and_adds_constraints(
                     "'superuser', 1, CURRENT_TIMESTAMP)"
                 )
             )
+
+    engine.dispose()
+
+
+def test_ticket_ownership_migration_accepts_fresh_create_all_schema(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'fresh-schema.db'}")
+    Base.metadata.create_all(engine)
+
+    upgrade(engine)
+
+    with engine.connect() as connection:
+        ticket_columns = {
+            column["name"]
+            for column in inspect(connection).get_columns("tickets")
+        }
+        assert "submitted_by_user_id" in ticket_columns
+        assert any(
+            foreign_key["name"] == "fk_tickets_submitted_by_user_id_users"
+            for foreign_key in inspect(connection).get_foreign_keys("tickets")
+        )
+        assert sum(
+            index["name"] == "ix_tickets_submitted_by_user_id"
+            for index in inspect(connection).get_indexes("tickets")
+        ) == 1
 
     engine.dispose()
 

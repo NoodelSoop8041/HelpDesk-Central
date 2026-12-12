@@ -380,8 +380,8 @@ def test_protected_dependency_rejects_invalid_tokens(
 @pytest.mark.parametrize(
     ("method", "path", "payload", "authorized_status"),
     [
-        ("GET", "/api/tickets", None, 403),
-        ("GET", "/api/tickets/999", None, 403),
+        ("GET", "/api/tickets", None, 200),
+        ("GET", "/api/tickets/999", None, 404),
         (
             "POST",
             "/api/tickets",

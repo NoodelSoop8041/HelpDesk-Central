@@ -51,17 +51,25 @@ def create_database_asset() -> int:
 
 
 @pytest.mark.parametrize(
-    ("role", "read_status", "write_status"),
+    (
+        "role",
+        "list_status",
+        "detail_status",
+        "stats_status",
+        "write_status",
+    ),
     [
-        (UserRole.EMPLOYEE, 403, 403),
-        (UserRole.TECHNICIAN, 200, 200),
-        (UserRole.ADMINISTRATOR, 200, 200),
+        (UserRole.EMPLOYEE, 200, 200, 403, 403),
+        (UserRole.TECHNICIAN, 200, 200, 200, 200),
+        (UserRole.ADMINISTRATOR, 200, 200, 200, 200),
     ],
 )
 def test_ticket_permissions_by_role(
     authenticated_client: TestClient,
     role: UserRole,
-    read_status: int,
+    list_status: int,
+    detail_status: int,
+    stats_status: int,
     write_status: int,
 ) -> None:
     created = authenticated_client.post(
@@ -80,13 +88,17 @@ def test_ticket_permissions_by_role(
         json={"status": "In Progress"},
     )
 
-    assert list_response.status_code == read_status
-    assert detail_response.status_code == read_status
-    assert stats_response.status_code == read_status
+    assert list_response.status_code == list_status
+    assert detail_response.status_code == detail_status
+    assert stats_response.status_code == stats_status
     assert status_response.status_code == write_status
 
     if role is UserRole.EMPLOYEE:
-        assert list_response.json() == {"detail": "Insufficient permissions."}
+        assert [ticket["id"] for ticket in list_response.json()] == [ticket_id]
+        assert detail_response.json()["id"] == ticket_id
+        assert stats_response.json() == {
+            "detail": "Insufficient permissions."
+        }
         assert status_response.json() == {
             "detail": "Insufficient permissions."
         }
@@ -157,9 +169,16 @@ def test_employee_cannot_read_another_employees_ticket(
         f"/api/tickets/{second_ticket.json()['id']}"
     )
 
-    assert own_ticket_response.status_code == 403
-    assert other_ticket_response.status_code == 403
-    assert own_ticket_response.json() == other_ticket_response.json()
+    assert own_ticket_response.status_code == 200
+    assert own_ticket_response.json()["id"] == first_ticket.json()["id"]
+    assert other_ticket_response.status_code == 404
+    assert other_ticket_response.json() == {"detail": "Ticket not found."}
+
+    list_response = authenticated_client.get("/api/tickets")
+    assert list_response.status_code == 200
+    assert [ticket["id"] for ticket in list_response.json()] == [
+        first_ticket.json()["id"]
+    ]
 
 
 @pytest.mark.parametrize(

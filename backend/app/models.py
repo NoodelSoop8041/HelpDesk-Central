@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 from enum import Enum as PythonEnum
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum as SQLAlchemyEnum
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint, func, true
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, func, true
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 from app.enums import (
@@ -31,12 +31,24 @@ class Ticket(Base):
             "length(trim(requester)) > 0",
             name="ck_tickets_requester_nonempty",
         ),
+        Index("ix_tickets_submitted_by_user_id", "submitted_by_user_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     requester: Mapped[str] = mapped_column(String(200), nullable=False)
+    submitted_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            name="fk_tickets_submitted_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    submitted_by: Mapped["User | None"] = relationship(
+        back_populates="submitted_tickets",
+    )
     priority: Mapped[TicketPriority] = mapped_column(
         SQLAlchemyEnum(
             TicketPriority,
@@ -118,6 +130,9 @@ class User(Base):
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
+    )
+    submitted_tickets: Mapped[list[Ticket]] = relationship(
+        back_populates="submitted_by",
     )
 
 
