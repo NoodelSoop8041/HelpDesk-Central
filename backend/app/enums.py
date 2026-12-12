@@ -18,3 +18,9 @@ class AssetStatus(str, Enum):
     ASSIGNED = "Assigned"
     IN_REPAIR = "In Repair"
     RETIRED = "Retired"
+
+
+class HardwareAssetStatus(str, Enum):
+    AVAILABLE = "Available"
+    ASSIGNED = "Assigned"
+    RETIRED = "Retired"

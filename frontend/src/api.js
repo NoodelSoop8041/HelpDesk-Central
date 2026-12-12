@@ -209,6 +209,14 @@ export function createAsset(asset) {
   });
 }
 
+export function updateAsset(assetId, asset) {
+  return request(`/api/assets/${assetId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(asset),
+  });
+}
+
 export function createTicket(ticket) {
   return request("/api/tickets", {
     method: "POST",
