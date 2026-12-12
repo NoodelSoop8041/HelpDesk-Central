@@ -14,6 +14,7 @@ from app.admin import router as admin_router
 from app.database import Base, engine
 from app import models
 from app.tickets import router as tickets_router
+from app.tickets import technician_router as technician_tickets_router
 
 
 @asynccontextmanager
@@ -38,6 +39,7 @@ app.add_middleware(
 )
 
 app.include_router(tickets_router)
+app.include_router(technician_tickets_router)
 app.include_router(assets_router)
 app.include_router(admin_router)
 app.include_router(auth_router)

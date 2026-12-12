@@ -13,6 +13,46 @@ from app.models import Ticket, User
 from app.schemas import TicketCreate, TicketRead, TicketStats, TicketStatusUpdate
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
+technician_router = APIRouter(
+    prefix="/api/technician/tickets",
+    tags=["technician-tickets"],
+)
+
+
+def _list_ticket_records(
+    db: Session,
+    owner_user_id: int | None = None,
+) -> list[Ticket]:
+    statement = select(Ticket)
+    if owner_user_id is not None:
+        statement = statement.where(Ticket.submitted_by_user_id == owner_user_id)
+    return list(
+        db.scalars(
+            statement.order_by(
+                Ticket.created_at.desc(),
+                Ticket.id.desc(),
+            )
+        )
+    )
+
+
+def _get_ticket_record(
+    db: Session,
+    ticket_id: int,
+    owner_user_id: int | None = None,
+) -> Ticket:
+    statement = select(Ticket).where(Ticket.id == ticket_id)
+    if owner_user_id is not None:
+        statement = statement.where(
+            Ticket.submitted_by_user_id == owner_user_id
+        )
+    ticket = db.scalar(statement)
+    if ticket is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ticket not found.",
+        )
+    return ticket
 
 
 @router.get(
@@ -42,19 +82,19 @@ def list_tickets(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Ticket]:
-    statement = select(Ticket)
-    if current_user.role is UserRole.EMPLOYEE:
-        statement = statement.where(
-            Ticket.submitted_by_user_id == current_user.id
-        )
-    return list(
-        db.scalars(
-            statement.order_by(
-                Ticket.created_at.desc(),
-                Ticket.id.desc(),
-            )
-        )
+    owner_user_id = (
+        current_user.id if current_user.role is UserRole.EMPLOYEE else None
     )
+    return _list_ticket_records(db, owner_user_id)
+
+
+@technician_router.get(
+    "",
+    response_model=list[TicketRead],
+    dependencies=[Depends(get_current_technician_or_administrator)],
+)
+def list_technician_tickets(db: Session = Depends(get_db)) -> list[Ticket]:
+    return _list_ticket_records(db)
 
 
 @router.post(
@@ -92,21 +132,22 @@ def get_ticket(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Ticket:
-    if current_user.role is UserRole.EMPLOYEE:
-        ticket = db.scalar(
-            select(Ticket).where(
-                Ticket.id == ticket_id,
-                Ticket.submitted_by_user_id == current_user.id,
-            )
-        )
-    else:
-        ticket = db.get(Ticket, ticket_id)
-    if ticket is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Ticket not found.",
-        )
-    return ticket
+    owner_user_id = (
+        current_user.id if current_user.role is UserRole.EMPLOYEE else None
+    )
+    return _get_ticket_record(db, ticket_id, owner_user_id)
+
+
+@technician_router.get(
+    "/{ticket_id}",
+    response_model=TicketRead,
+    dependencies=[Depends(get_current_technician_or_administrator)],
+)
+def get_technician_ticket(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> Ticket:
+    return _get_ticket_record(db, ticket_id)
 
 
 @router.patch(

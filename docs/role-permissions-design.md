@@ -27,7 +27,7 @@ Enforce permissions and row scoping in backend routes and SQL queries. Frontend 
 | --- | --- | --- | --- |
 | Register and log in | Yes; registration always creates an employee | No public role selection | No public role selection |
 | Submit a support ticket | Yes; owner is set from the authenticated account | On-behalf creation requires a product decision | On-behalf creation requires a product decision |
-| List and read tickets | Own tickets only | Support tickets within authorized queue | All support tickets |
+| List and read tickets | Own tickets only | All tickets initially, including resolved and unowned legacy records | All tickets |
 | Assign tickets | No | Assign to self or an eligible technician | All technician assignment permissions |
 | Change ticket status or priority | No | Yes | Yes |
 | View hardware inventory | Assigned equipment only | Full inventory | Full inventory |
@@ -42,7 +42,8 @@ Enforce permissions and row scoping in backend routes and SQL queries. Frontend 
 | --- | --- | --- | --- |
 | `POST /api/auth/register`, `POST /api/auth/login` | Public; registration creates employee only | Same | Same |
 | `GET /api/auth/me` (new) | Own account and role | Own account and role | Own account and role |
-| `GET /api/tickets`, `GET /api/tickets/{id}` | Query restricted to own submitted tickets | Authorized support queue | Authorized support queue |
+| `GET /api/tickets`, `GET /api/tickets/{id}` | Query restricted to own submitted tickets | Existing role-scoped access | Existing role-scoped access |
+| `GET /api/technician/tickets`, `GET /api/technician/tickets/{id}` | Forbidden | All tickets initially | All tickets |
 | `POST /api/tickets` | Yes; server assigns ownership | On-behalf flow TBD | On-behalf flow TBD |
 | Ticket assignment, status, and priority operations | Forbidden | Allowed with target/transition checks | Allowed |
 | `GET /api/tickets/stats` | Personal-only counts if offered | Operational counts | Administrative counts |
@@ -52,6 +53,10 @@ Enforce permissions and row scoping in backend routes and SQL queries. Frontend 
 | User/role management operations (new) | Forbidden | Forbidden | Allowed with audit and safeguards |
 
 For role-protected operations, unauthenticated callers receive 401 and authenticated callers without the required role receive 403. Ownership-scoped reads should return 404 when the record is not owned by that employee. The current public asset reads and public ticket statistics should be changed to match the target policy.
+
+### HELPDESK-48 initial technician queue
+
+The technician management list initially includes every ticket, irrespective of status or whether it has a verified submitter. Legacy unowned tickets remain visible to technicians and administrators, but not to employees. No assignment-based filtering is possible until HELPDESK-50 adds assignment data; status-based queue filtering is deferred to HELPDESK-51. The dedicated technician routes are `GET /api/technician/tickets` and `GET /api/technician/tickets/{ticket_id}`. Responses use `TicketRead`: `title` is the subject and `created_at` is the submission date.
 
 ## Required database changes
 
@@ -85,7 +90,7 @@ For legacy remediation, first produce a review-only report that links each candi
 
 ## Decisions required before implementation
 
-1. Define “available for IT support”: all non-resolved tickets, unassigned tickets only, or tickets assigned to the technician plus an unassigned queue.
+1. Decide whether the all-ticket initial queue should later be narrowed by assignment (HELPDESK-50) and/or status (HELPDESK-51).
 2. Decide whether administrators may be ticket assignees and which roles may assign/reassign other technicians.
 3. Decide whether technicians/admins may submit tickets on behalf of employees and how the true submitting account is recorded.
 4. Define status transitions, reopening/cancellation rights, and whether any status is administrator-only. The current model has only Open, In Progress, and Resolved.
