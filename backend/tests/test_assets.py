@@ -260,6 +260,7 @@ def test_asset_read_endpoints_are_public(client: TestClient) -> None:
 def test_asset_write_endpoints_require_authentication(
     client: TestClient,
 ) -> None:
+    client.headers.pop("Authorization", None)
     payload = {
         "device_type": "Laptop",
         "manufacturer": "Example Corp",

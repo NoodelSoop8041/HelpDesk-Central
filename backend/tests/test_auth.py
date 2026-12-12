@@ -370,16 +370,20 @@ def test_protected_dependency_rejects_invalid_tokens(
             {"status": "Resolved"},
             404,
         ),
-        ("GET", "/api/assets", None, 200),
         (
             "POST",
             "/api/assets",
-            {"asset_tag": "AUTH-1001", "name": "Authenticated laptop"},
+            {
+                "device_type": "Laptop",
+                "manufacturer": "Example Corp",
+                "model": "Authenticated laptop",
+                "serial_number": "AUTH-1001",
+            },
             201,
         ),
     ],
 )
-def test_ticket_and_asset_routes_require_valid_bearer_token(
+def test_protected_ticket_and_asset_write_routes_require_valid_bearer_token(
     authenticated_client: TestClient,
     method: str,
     path: str,
@@ -405,3 +409,26 @@ def test_ticket_and_asset_routes_require_valid_bearer_token(
     assert unauthenticated.status_code == 401
     assert invalid_token.status_code == 401
     assert authenticated.status_code == authorized_status
+
+
+def test_asset_read_routes_remain_public(
+    authenticated_client: TestClient,
+) -> None:
+    valid_authorization = authenticated_client.headers.pop("Authorization")
+    asset_response = authenticated_client.post(
+        "/api/assets",
+        json={
+            "device_type": "Laptop",
+            "manufacturer": "Example Corp",
+            "model": "Publicly readable laptop",
+            "serial_number": "PUBLIC-1001",
+        },
+        headers={"Authorization": valid_authorization},
+    )
+
+    assert asset_response.status_code == 201
+    asset_id = asset_response.json()["id"]
+    assert authenticated_client.get("/api/assets").status_code == 200
+    assert (
+        authenticated_client.get(f"/api/assets/{asset_id}").status_code == 200
+    )
