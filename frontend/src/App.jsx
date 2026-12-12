@@ -16,6 +16,7 @@ import LoginPage from "./LoginPage.jsx";
 import ProfileMenu from "./ProfileMenu.jsx";
 import RegistrationPage from "./RegistrationPage.jsx";
 import TechnicianDashboard from "./TechnicianDashboard.jsx";
+import UserManagementPage from "./UserManagementPage.jsx";
 
 const initialForm = {
   title: "",
@@ -167,6 +168,12 @@ function DashboardPage({
             <span className="nav-icon asset-icon" aria-hidden="true" />
             {currentUserRole === "employee" ? "My equipment" : "Assets"}
           </a>
+          {currentUserRole === "administrator" && (
+            <a className="nav-link" href="/admin/users">
+              <span className="nav-icon user-management-icon" aria-hidden="true" />
+              User management
+            </a>
+          )}
         </nav>
 
         <div className="sidebar-footer">
@@ -582,15 +589,17 @@ function AccountState({ isLoading, error, onRetry }) {
   );
 }
 
-function AccessDeniedPage({ onBack }) {
+function AccessDeniedPage({
+  onBack,
+  title = "Technician access required",
+  description = "This dashboard is available to technicians and administrators.",
+}) {
   return (
     <main className="account-state">
       <section className="data-state error-state panel" role="alert">
         <div>
-          <h1>Technician access required</h1>
-          <p>
-            This dashboard is available to technicians and administrators.
-          </p>
+          <h1>{title}</h1>
+          <p>{description}</p>
         </div>
         <button className="button-secondary" type="button" onClick={onBack}>
           Back to dashboard
@@ -742,6 +751,9 @@ function App() {
   if (path === "/technician" && !userIsAuthenticated) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
+  if (path === "/admin/users" && !userIsAuthenticated) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
   if (userIsAuthenticated && isCurrentUserLoading) {
     return <AccountState isLoading />;
   }
@@ -764,6 +776,30 @@ function App() {
       <TechnicianDashboard
         isUserAuthenticated={userIsAuthenticated}
         onLogout={handleLogout}
+        userRole={currentUser?.role}
+      />
+    );
+  }
+  if (path === "/admin/users") {
+    if (currentUser?.role !== "administrator") {
+      return (
+        <AccessDeniedPage
+          onBack={() => navigate("/", true)}
+          title="Administrator access required"
+          description="User management is available to administrators only."
+        />
+      );
+    }
+    return (
+      <UserManagementPage
+        isUserAuthenticated={userIsAuthenticated}
+        onLogout={handleLogout}
+        currentUserId={currentUser.id}
+        onCurrentUserUpdate={(updatedUser) =>
+          setCurrentUser((user) =>
+            user?.id === updatedUser.id ? updatedUser : user,
+          )
+        }
       />
     );
   }

@@ -77,7 +77,7 @@ function TicketDetails({ ticket, onClose }) {
   );
 }
 
-function TechnicianDashboard({ isUserAuthenticated, onLogout }) {
+function TechnicianDashboard({ isUserAuthenticated, onLogout, userRole }) {
   const [tickets, setTickets] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -145,6 +145,12 @@ function TechnicianDashboard({ isUserAuthenticated, onLogout }) {
             <span className="nav-icon asset-icon" aria-hidden="true" />
             Assets
           </a>
+          {userRole === "administrator" && (
+            <a className="nav-link" href="/admin/users">
+              <span className="nav-icon user-management-icon" aria-hidden="true" />
+              User management
+            </a>
+          )}
         </nav>
 
         <div className="sidebar-footer">

@@ -87,9 +87,14 @@ describe("Technician dashboard access and navigation", () => {
       expect(
         screen.getByRole("link", { name: "Technician tickets" }),
       ).toHaveAttribute("aria-current", "page");
-      expect(
-        screen.queryByRole("link", { name: /manage users|manage roles/i }),
-      ).not.toBeInTheDocument();
+      const userManagementLink = screen.queryByRole("link", {
+        name: "User management",
+      });
+      if (role === "administrator") {
+        expect(userManagementLink).toBeInTheDocument();
+      } else {
+        expect(userManagementLink).not.toBeInTheDocument();
+      }
     },
   );
 

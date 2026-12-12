@@ -366,6 +366,12 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
             <span className="nav-icon asset-icon" aria-hidden="true" />
             {isEmployee ? "My equipment" : "Assets"}
           </a>
+          {userRole === "administrator" && (
+            <a className="nav-link" href="/admin/users">
+              <span className="nav-icon user-management-icon" aria-hidden="true" />
+              User management
+            </a>
+          )}
         </nav>
 
         <div className="sidebar-footer">

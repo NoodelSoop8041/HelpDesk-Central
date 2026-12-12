@@ -180,6 +180,52 @@ export async function getCurrentUser() {
   return user;
 }
 
+const USER_ROLES = ["employee", "technician", "administrator"];
+
+function isAdminUser(user) {
+  return (
+    user &&
+    typeof user === "object" &&
+    !Array.isArray(user) &&
+    Number.isSafeInteger(user.id) &&
+    typeof user.full_name === "string" &&
+    typeof user.email === "string" &&
+    USER_ROLES.includes(user.role) &&
+    typeof user.created_at === "string" &&
+    typeof user.is_active === "boolean"
+  );
+}
+
+export async function getAdminUsers() {
+  const users = await request("/api/admin/users");
+  if (!Array.isArray(users) || users.some((user) => !isAdminUser(user))) {
+    throw new Error("The API returned an unexpected user list.");
+  }
+  return users;
+}
+
+export async function updateAdminUserRole(userId, role, reason) {
+  validatePositiveId(userId, "user ID");
+  const normalizedReason = typeof reason === "string" ? reason.trim() : "";
+  if (
+    !USER_ROLES.includes(role) ||
+    !normalizedReason ||
+    normalizedReason.length > 500
+  ) {
+    throw new Error("A valid role and audit reason are required.");
+  }
+
+  const user = await request(`/api/admin/users/${userId}/role`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role, reason: normalizedReason }),
+  });
+  if (!isAdminUser(user)) {
+    throw new Error("The API returned unexpected user information.");
+  }
+  return user;
+}
+
 export async function getTechnicianTickets() {
   const tickets = await request("/api/technician/tickets");
   if (!Array.isArray(tickets)) {
