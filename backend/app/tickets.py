@@ -4,11 +4,12 @@ from sqlalchemy.orm import Session
 
 from app.auth import (
     get_current_employee,
+    get_current_user,
     get_current_technician_or_administrator,
 )
 from app.database import get_db
-from app.enums import TicketPriority, TicketStatus
-from app.models import Ticket
+from app.enums import TicketPriority, TicketStatus, UserRole
+from app.models import Ticket, User
 from app.schemas import TicketCreate, TicketRead, TicketStats, TicketStatusUpdate
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
@@ -36,14 +37,22 @@ def get_ticket_stats(db: Session = Depends(get_db)) -> TicketStats:
 @router.get(
     "",
     response_model=list[TicketRead],
-    dependencies=[Depends(get_current_technician_or_administrator)],
 )
 def list_tickets(
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Ticket]:
+    statement = select(Ticket)
+    if current_user.role is UserRole.EMPLOYEE:
+        statement = statement.where(
+            Ticket.submitted_by_user_id == current_user.id
+        )
     return list(
         db.scalars(
-            select(Ticket).order_by(Ticket.created_at.desc(), Ticket.id.desc())
+            statement.order_by(
+                Ticket.created_at.desc(),
+                Ticket.id.desc(),
+            )
         )
     )
 
@@ -56,6 +65,7 @@ def list_tickets(
 )
 def create_ticket(
     payload: TicketCreate,
+    current_user: User = Depends(get_current_employee),
     db: Session = Depends(get_db),
 ) -> Ticket:
     if payload.priority is not TicketPriority.MEDIUM:
@@ -63,7 +73,10 @@ def create_ticket(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Employees cannot set ticket priority.",
         )
-    ticket = Ticket(**payload.model_dump())
+    ticket = Ticket(
+        **payload.model_dump(),
+        submitted_by_user_id=current_user.id,
+    )
     db.add(ticket)
     db.commit()
     db.refresh(ticket)
@@ -73,13 +86,21 @@ def create_ticket(
 @router.get(
     "/{ticket_id}",
     response_model=TicketRead,
-    dependencies=[Depends(get_current_technician_or_administrator)],
 )
 def get_ticket(
     ticket_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Ticket:
-    ticket = db.get(Ticket, ticket_id)
+    if current_user.role is UserRole.EMPLOYEE:
+        ticket = db.scalar(
+            select(Ticket).where(
+                Ticket.id == ticket_id,
+                Ticket.submitted_by_user_id == current_user.id,
+            )
+        )
+    else:
+        ticket = db.get(Ticket, ticket_id)
     if ticket is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

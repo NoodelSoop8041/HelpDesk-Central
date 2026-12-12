@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.enums import UserRole
-from app.models import User
+from app.models import Ticket, User
 
 pytestmark = pytest.mark.usefixtures("authenticated_client")
 
@@ -62,6 +62,58 @@ def test_create_ticket_uses_default_priority_and_status(
     assert ticket["status"] == "Open"
     assert ticket["created_at"]
     assert ticket["updated_at"]
+    with SessionLocal() as session:
+        stored_ticket = session.get(Ticket, ticket["id"])
+        current_user = session.scalar(
+            select(User).where(User.email == "test.user@example.com")
+        )
+        assert stored_ticket is not None
+        assert current_user is not None
+        assert stored_ticket.submitted_by_user_id == current_user.id
+        assert "submitted_by_user_id" not in ticket
+        assert "submitted_by" not in ticket
+
+
+def test_ticket_creation_rejects_client_supplied_owner_id(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/api/tickets",
+        json={
+            "title": "Laptop cannot connect to Wi-Fi",
+            "description": "Connection drops after login.",
+            "requester": "Alex User",
+            "submitted_by_user_id": 999,
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == [
+        "body",
+        "submitted_by_user_id",
+    ]
+
+
+def test_employee_cannot_read_unowned_legacy_ticket(
+    client: TestClient,
+) -> None:
+    with SessionLocal() as session:
+        legacy_ticket = Ticket(
+            title="Legacy ticket",
+            description="Ticket created before ownership was recorded.",
+            requester="Legacy requester",
+        )
+        session.add(legacy_ticket)
+        session.commit()
+        legacy_ticket_id = legacy_ticket.id
+
+    list_response = client.get("/api/tickets")
+    detail_response = client.get(f"/api/tickets/{legacy_ticket_id}")
+
+    assert list_response.status_code == 200
+    assert list_response.json() == []
+    assert detail_response.status_code == 404
+    assert detail_response.json() == {"detail": "Ticket not found."}
 
 
 def test_employee_cannot_set_ticket_priority(client: TestClient) -> None:
