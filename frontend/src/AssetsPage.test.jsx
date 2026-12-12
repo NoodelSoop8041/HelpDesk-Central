@@ -237,6 +237,7 @@ describe("AssetsPage", () => {
       ([, options]) => options?.method === "PATCH",
     );
     expect(updateRequest[0]).toBe("http://localhost:8000/api/assets/21");
+    expect(updateRequest[1].headers.Authorization).toBe("Bearer test.jwt.token");
     expect(JSON.parse(updateRequest[1].body)).toEqual({
       device_type: "Laptop",
       manufacturer: "Lenovo",
@@ -329,7 +330,7 @@ describe("AssetsPage", () => {
     )).toBe(false);
   });
 
-  it("disables registration while the request is pending", async () => {
+  it("prevents duplicate submissions while the request is pending", async () => {
     const user = userEvent.setup();
     let resolveCreate;
     fetchMock.mockImplementation(async (_url, options = {}) => {
@@ -350,7 +351,9 @@ describe("AssetsPage", () => {
     expect(
       screen.getByRole("button", { name: "Saving asset…" }),
     ).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Add asset" }));
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Saving asset…" }).closest("form"),
+    );
     expect(
       fetchMock.mock.calls.filter(([, options]) => options?.method === "POST"),
     ).toHaveLength(1);
