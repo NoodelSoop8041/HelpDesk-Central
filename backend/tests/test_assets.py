@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-pytestmark = pytest.mark.usefixtures("authenticated_client")
+pytestmark = pytest.mark.usefixtures("technician_client")
 
 
 def create_asset(
@@ -251,10 +251,15 @@ def test_patch_asset_requires_at_least_one_non_null_field(
     assert null_update.status_code == 422
 
 
-def test_asset_read_endpoints_are_public(client: TestClient) -> None:
-    response = client.get("/api/assets")
+def test_asset_read_endpoints_require_authentication(
+    client: TestClient,
+) -> None:
+    client.headers.pop("Authorization", None)
+    list_response = client.get("/api/assets")
+    detail_response = client.get("/api/assets/1")
 
-    assert response.status_code == 200
+    assert list_response.status_code == 401
+    assert detail_response.status_code == 401
 
 
 def test_asset_write_endpoints_require_authentication(

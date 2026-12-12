@@ -211,6 +211,34 @@ def test_login_returns_same_error_for_wrong_password_and_unknown_email(
     }
 
 
+def test_login_rejects_inactive_user_with_generic_credentials_error(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configure_jwt(monkeypatch)
+    registration = client.post(
+        "/api/auth/register",
+        json=registration_payload(),
+    )
+    assert registration.status_code == 201
+    with SessionLocal() as session:
+        user = session.get(User, registration.json()["id"])
+        assert user is not None
+        user.is_active = False
+        session.commit()
+
+    response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "riley.employee@example.com",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid email or password."}
+
+
 def test_login_verifies_dummy_hash_for_unknown_email(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -274,7 +302,7 @@ def test_missing_jwt_configuration_is_safe_and_does_not_break_tickets(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Authentication is not configured."}
-    assert stats_response.status_code == 200
+    assert stats_response.status_code == 401
     assert protected_response.status_code == 503
 
 
@@ -352,8 +380,8 @@ def test_protected_dependency_rejects_invalid_tokens(
 @pytest.mark.parametrize(
     ("method", "path", "payload", "authorized_status"),
     [
-        ("GET", "/api/tickets", None, 200),
-        ("GET", "/api/tickets/999", None, 404),
+        ("GET", "/api/tickets", None, 403),
+        ("GET", "/api/tickets/999", None, 403),
         (
             "POST",
             "/api/tickets",
@@ -368,7 +396,7 @@ def test_protected_dependency_rejects_invalid_tokens(
             "PATCH",
             "/api/tickets/999/status",
             {"status": "Resolved"},
-            404,
+            403,
         ),
         (
             "POST",
@@ -379,7 +407,7 @@ def test_protected_dependency_rejects_invalid_tokens(
                 "model": "Authenticated laptop",
                 "serial_number": "AUTH-1001",
             },
-            201,
+            403,
         ),
     ],
 )
@@ -411,24 +439,8 @@ def test_protected_ticket_and_asset_write_routes_require_valid_bearer_token(
     assert authenticated.status_code == authorized_status
 
 
-def test_asset_read_routes_remain_public(
+def test_employee_asset_read_routes_are_forbidden(
     authenticated_client: TestClient,
 ) -> None:
-    valid_authorization = authenticated_client.headers.pop("Authorization")
-    asset_response = authenticated_client.post(
-        "/api/assets",
-        json={
-            "device_type": "Laptop",
-            "manufacturer": "Example Corp",
-            "model": "Publicly readable laptop",
-            "serial_number": "PUBLIC-1001",
-        },
-        headers={"Authorization": valid_authorization},
-    )
-
-    assert asset_response.status_code == 201
-    asset_id = asset_response.json()["id"]
-    assert authenticated_client.get("/api/assets").status_code == 200
-    assert (
-        authenticated_client.get(f"/api/assets/{asset_id}").status_code == 200
-    )
+    assert authenticated_client.get("/api/assets").status_code == 403
+    assert authenticated_client.get("/api/assets/1").status_code == 403
