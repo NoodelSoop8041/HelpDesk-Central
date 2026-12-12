@@ -2,7 +2,16 @@ from datetime import datetime, timezone
 from enum import Enum as PythonEnum
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum as SQLAlchemyEnum
-from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, func, true
+from sqlalchemy import (
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -133,6 +142,22 @@ class User(Base):
     )
     submitted_tickets: Mapped[list[Ticket]] = relationship(
         back_populates="submitted_by",
+    )
+    hardware_assignments: Mapped[list["HardwareAssetAssignment"]] = relationship(
+        back_populates="employee",
+        foreign_keys="HardwareAssetAssignment.employee_user_id",
+    )
+    hardware_assignments_created: Mapped[
+        list["HardwareAssetAssignment"]
+    ] = relationship(
+        back_populates="assigned_by",
+        foreign_keys="HardwareAssetAssignment.assigned_by_user_id",
+    )
+    hardware_assignments_returned: Mapped[
+        list["HardwareAssetAssignment"]
+    ] = relationship(
+        back_populates="returned_by",
+        foreign_keys="HardwareAssetAssignment.returned_by_user_id",
     )
 
 
@@ -286,4 +311,83 @@ class HardwareAsset(Base):
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
         onupdate=func.now(),
+    )
+    assignments: Mapped[list["HardwareAssetAssignment"]] = relationship(
+        back_populates="asset",
+    )
+
+
+class HardwareAssetAssignment(Base):
+    __tablename__ = "hardware_asset_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "(returned_at IS NULL AND returned_by_user_id IS NULL) OR "
+            "(returned_at IS NOT NULL AND returned_by_user_id IS NOT NULL)",
+            name="ck_hardware_asset_assignments_return_consistent",
+        ),
+        Index("ix_hardware_asset_assignments_asset_id", "asset_id"),
+        Index(
+            "ix_hardware_asset_assignments_employee_user_id",
+            "employee_user_id",
+        ),
+        Index(
+            "uq_hardware_asset_assignments_active_asset",
+            "asset_id",
+            unique=True,
+            postgresql_where=text("returned_at IS NULL"),
+            sqlite_where=text("returned_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "hardware_assets.id",
+            name="fk_hardware_asset_assignments_asset_id_hardware_assets",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    employee_user_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "users.id",
+            name="fk_hardware_asset_assignments_employee_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    assigned_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "users.id",
+            name="fk_hardware_asset_assignments_assigned_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+    )
+    returned_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            name="fk_hardware_asset_assignments_returned_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+    )
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    asset: Mapped[HardwareAsset] = relationship(back_populates="assignments")
+    employee: Mapped[User] = relationship(
+        back_populates="hardware_assignments",
+        foreign_keys=[employee_user_id],
+    )
+    assigned_by: Mapped[User] = relationship(
+        back_populates="hardware_assignments_created",
+        foreign_keys=[assigned_by_user_id],
+    )
+    returned_by: Mapped[User | None] = relationship(
+        back_populates="hardware_assignments_returned",
+        foreign_keys=[returned_by_user_id],
     )

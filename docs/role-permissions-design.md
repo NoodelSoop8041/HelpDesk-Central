@@ -99,3 +99,14 @@ For legacy remediation, first produce a review-only report that links each candi
 7. Define hardware assignment history/return behavior and whether an administrator may act as an equipment assignee.
 8. Define role-change approval, audit retention, user deactivation, last-admin recovery, and the trusted source for the initial administrator.
 9. Define how ambiguous legacy tickets are reviewed and whether unresolved records remain restricted indefinitely or are archived.
+
+## HELPDESK-13 confirmed equipment assignment policy
+
+The following decisions were confirmed for the equipment assignment implementation:
+
+- Only active users with the `employee` role may receive hardware. Technicians and administrators may act as assigning or returning actors, but cannot be recipients.
+- Employees may read only their current assignments through an authenticated, self-scoped endpoint. They cannot select another user ID or view assignment history. Assignment history is restricted to technicians and administrators.
+- Store each assignment as a separate history row with the asset, employee, assigning actor, assignment timestamp, and nullable return actor/timestamp. Reassignment closes the prior row and creates the replacement in one transaction. A partial unique index permits at most one active assignment per asset.
+- Assignment and return operations own the `Available`/`Assigned` transitions. Ordinary asset creation and patching cannot set `Assigned`. Retirement is allowed only when no active assignment exists.
+- Preserve existing `HardwareAsset` rows and statuses. Do not infer assignment owners or backfill history from the separate legacy `Asset.assigned_employee` field. An existing `HardwareAsset` marked `Assigned` without a verified active assignment remains unchanged and requires manual staff reconciliation.
+- The assignment schema and migration must accommodate startup's `Base.metadata.create_all()` before Alembic: fresh schemas may already contain the new model-created table when revision `20261212_03` runs.

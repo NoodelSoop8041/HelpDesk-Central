@@ -144,6 +144,13 @@ def get_current_user(
 get_current_active_user = get_current_user
 
 
+@router.get("/me", response_model=UserRead)
+def read_current_user(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    return current_user
+
+
 def require_roles(*roles: UserRole) -> Callable[..., User]:
     allowed_roles = frozenset(roles)
     if not allowed_roles:

@@ -61,6 +61,17 @@ def test_register_user_returns_normalized_safe_user(client: TestClient) -> None:
     assert TEST_PASSWORD not in response.text
 
 
+def test_current_user_endpoint_returns_safe_current_role(
+    authenticated_client: TestClient,
+) -> None:
+    response = authenticated_client.get("/api/auth/me")
+
+    assert response.status_code == 200
+    assert response.json()["role"] == "employee"
+    assert response.json()["email"] == "test.user@example.com"
+    assert "hashed_password" not in response.json()
+
+
 @pytest.mark.parametrize("missing_field", ["full_name", "email", "password"])
 def test_register_user_requires_all_fields(
     client: TestClient,

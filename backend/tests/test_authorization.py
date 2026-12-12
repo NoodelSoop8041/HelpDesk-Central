@@ -304,6 +304,7 @@ def test_asset_permissions_by_role(
 
     list_response = authenticated_client.get("/api/assets")
     detail_response = authenticated_client.get(f"/api/assets/{asset_id}")
+    my_assets_response = authenticated_client.get("/api/assets/my")
     create_response = authenticated_client.post(
         "/api/assets",
         json={**ASSET_PAYLOAD, "serial_number": f"NEW-{role.value}"},
@@ -315,14 +316,20 @@ def test_asset_permissions_by_role(
 
     assert list_response.status_code == expected_status
     assert detail_response.status_code == expected_status
+    expected_my_assets_status = 200 if role is UserRole.EMPLOYEE else 403
+    assert my_assets_response.status_code == expected_my_assets_status
     expected_create_status = 403 if role is UserRole.EMPLOYEE else 201
     assert create_response.status_code == expected_create_status
     assert update_response.status_code == expected_status
 
     if role is UserRole.EMPLOYEE:
         assert list_response.json() == {"detail": "Insufficient permissions."}
+        assert my_assets_response.json() == []
     else:
         assert detail_response.json()["id"] == asset_id
+        assert my_assets_response.json() == {
+            "detail": "Insufficient permissions."
+        }
         assert update_response.json()["status"] == "Retired"
 
 
@@ -362,6 +369,7 @@ def test_role_management_is_administrator_only(
 
 def protected_requests() -> list[tuple[str, str, dict[str, Any] | None]]:
     return [
+        ("GET", "/api/auth/me", None),
         ("GET", "/api/tickets", None),
         ("GET", "/api/technician/tickets", None),
         ("GET", "/api/technician/tickets/1", None),
@@ -371,8 +379,18 @@ def protected_requests() -> list[tuple[str, str, dict[str, Any] | None]]:
         ("PATCH", "/api/tickets/1/status", {"status": "Resolved"}),
         ("GET", "/api/assets", None),
         ("GET", "/api/assets/1", None),
+        ("GET", "/api/assets/my", None),
+        ("GET", "/api/assets/eligible-employees", None),
         ("POST", "/api/assets", ASSET_PAYLOAD),
         ("PATCH", "/api/assets/1", {"status": "Retired"}),
+        ("POST", "/api/assets/1/assignments", {"employee_user_id": 1}),
+        (
+            "POST",
+            "/api/assets/1/assignments/1/reassign",
+            {"employee_user_id": 1},
+        ),
+        ("POST", "/api/assets/1/assignments/1/return", None),
+        ("GET", "/api/assets/1/assignments", None),
         ("GET", "/api/admin/users", None),
         (
             "PATCH",
@@ -426,9 +444,10 @@ def test_technician_role_change_takes_effect_for_existing_token(
 ) -> None:
     set_current_user_role(UserRole.TECHNICIAN)
 
-    response = authenticated_client.get("/api/tickets")
+    response = authenticated_client.get("/api/auth/me")
 
     assert response.status_code == 200
+    assert response.json()["role"] == "technician"
 
 
 @pytest.mark.parametrize(

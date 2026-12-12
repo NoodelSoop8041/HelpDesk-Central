@@ -159,6 +159,8 @@ For local-development professor assessment, `admin@email.com` is the designated 
 
 The administrator-only `GET /api/admin/users` endpoint lists user accounts without password hashes. `PATCH /api/admin/users/{user_id}/role` accepts one of `employee`, `technician`, or `administrator` and a required audit reason. Both endpoints require an authenticated administrator; role changes are read from the database on each request, so existing tokens do not retain stale role privileges. The API prevents demoting the last active administrator. These endpoints do not implement ticket, asset, or general technician authorization; those permissions remain a separate task.
 
+Administrators can use the `/admin/users` page to review account roles and active status and submit role changes. The interface requires a reason and a separate confirmation before sending a change to the API.
+
 ## Employee Login API
 
 `POST /api/auth/login` accepts a normalized email address and password. Valid credentials return a signed JWT access token; invalid email or password returns the same HTTP 401 response. The token includes the user ID as `sub`, plus `iat` and `exp` claims. The default lifetime is 30 minutes.

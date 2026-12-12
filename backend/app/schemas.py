@@ -89,6 +89,18 @@ class HardwareAssetCreate(BaseModel):
             raise ValueError("This field must not be blank.")
         return normalized_value
 
+    @field_validator("status")
+    @classmethod
+    def reject_assigned_status(
+        cls,
+        value: HardwareAssetStatus,
+    ) -> HardwareAssetStatus:
+        if value is HardwareAssetStatus.ASSIGNED:
+            raise ValueError(
+                "Use the assignment operation to set an asset to Assigned."
+            )
+        return value
+
 
 class HardwareAssetUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -108,6 +120,18 @@ class HardwareAssetUpdate(BaseModel):
         if not normalized_value:
             raise ValueError("This field must not be blank.")
         return normalized_value
+
+    @field_validator("status")
+    @classmethod
+    def reject_assigned_status(
+        cls,
+        value: HardwareAssetStatus | None,
+    ) -> HardwareAssetStatus | None:
+        if value is HardwareAssetStatus.ASSIGNED:
+            raise ValueError(
+                "Use the assignment operation to set an asset to Assigned."
+            )
+        return value
 
     @model_validator(mode="after")
     def validate_update(self) -> "HardwareAssetUpdate":
@@ -129,6 +153,48 @@ class HardwareAssetRead(BaseModel):
     status: HardwareAssetStatus
     created_at: datetime
     updated_at: datetime
+
+
+class HardwareAssetAssignmentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    employee_user_id: int = Field(gt=0)
+
+
+class AssignmentUserRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    email: EmailStr
+
+
+class HardwareAssetAssignmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    asset_id: int
+    employee: AssignmentUserRead
+    assigned_by: AssignmentUserRead
+    assigned_at: datetime
+    returned_by: AssignmentUserRead | None
+    returned_at: datetime | None
+
+
+class MyHardwareAssetAssignmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    assigned_at: datetime
+    asset: HardwareAssetRead
+
+
+class EligibleEmployeeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    email: EmailStr
 
 
 class UserRegistration(BaseModel):

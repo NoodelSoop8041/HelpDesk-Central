@@ -4,6 +4,7 @@ import {
   AUTH_SESSION_INVALID_EVENT,
   clearAccessToken,
   createTicket,
+  getCurrentUser,
   getAccessToken,
   getAccessTokenExpiration,
   getDashboardData,
@@ -14,6 +15,8 @@ import AssetsPage from "./AssetsPage.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ProfileMenu from "./ProfileMenu.jsx";
 import RegistrationPage from "./RegistrationPage.jsx";
+import TechnicianDashboard from "./TechnicianDashboard.jsx";
+import UserManagementPage from "./UserManagementPage.jsx";
 
 const initialForm = {
   title: "",
@@ -40,7 +43,11 @@ function statusClass(status) {
   return status.toLowerCase().replace(/\s+/g, "-");
 }
 
-function DashboardPage({ isUserAuthenticated, onLogout }) {
+function DashboardPage({
+  isUserAuthenticated,
+  onLogout,
+  currentUserRole,
+}) {
   const [tickets, setTickets] = useState(null);
   const [stats, setStats] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -151,10 +158,22 @@ function DashboardPage({ isUserAuthenticated, onLogout }) {
             Tickets
             <span className="nav-count">{navTicketCount}</span>
           </a>
+          {["technician", "administrator"].includes(currentUserRole) && (
+            <a className="nav-link" href="/technician">
+              <span className="nav-icon ticket-icon" aria-hidden="true" />
+              Technician tickets
+            </a>
+          )}
           <a className="nav-link" href="/assets">
             <span className="nav-icon asset-icon" aria-hidden="true" />
-            Assets
+            {currentUserRole === "employee" ? "My equipment" : "Assets"}
           </a>
+          {currentUserRole === "administrator" && (
+            <a className="nav-link" href="/admin/users">
+              <span className="nav-icon user-management-icon" aria-hidden="true" />
+              User management
+            </a>
+          )}
         </nav>
 
         <div className="sidebar-footer">
@@ -547,10 +566,59 @@ function getCurrentPath() {
   return window.location.pathname.replace(/\/+$/, "") || "/";
 }
 
+function AccountState({ isLoading, error, onRetry }) {
+  return (
+    <main className="account-state">
+      {isLoading ? (
+        <div className="data-state panel" role="status" aria-live="polite">
+          <span className="loading-spinner" aria-hidden="true" />
+          Loading your account…
+        </div>
+      ) : (
+        <div className="data-state error-state panel" role="alert">
+          <div>
+            <h2>Account information could not be loaded</h2>
+            <p>{error}</p>
+          </div>
+          <button className="button-secondary" type="button" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function AccessDeniedPage({
+  onBack,
+  title = "Technician access required",
+  description = "This dashboard is available to technicians and administrators.",
+}) {
+  return (
+    <main className="account-state">
+      <section className="data-state error-state panel" role="alert">
+        <div>
+          <h1>{title}</h1>
+          <p>{description}</p>
+        </div>
+        <button className="button-secondary" type="button" onClick={onBack}>
+          Back to dashboard
+        </button>
+      </section>
+    </main>
+  );
+}
+
 function App() {
   const [path, setPath] = useState(getCurrentPath);
   const [accessToken, setAccessToken] = useState(getAccessToken);
   const userIsAuthenticated = Boolean(accessToken) && isAuthenticated();
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isCurrentUserLoading, setIsCurrentUserLoading] = useState(
+    () => Boolean(getAccessToken()),
+  );
+  const [currentUserError, setCurrentUserError] = useState("");
+  const [identityRetry, setIdentityRetry] = useState(0);
 
   const navigate = useCallback((nextPath, replace = false) => {
     if (replace) {
@@ -574,6 +642,7 @@ function App() {
     function handleInvalidSession() {
       clearAccessToken();
       setAccessToken(null);
+      setCurrentUser(null);
       navigate("/login", true);
     }
 
@@ -587,6 +656,42 @@ function App() {
         handleInvalidSession,
       );
   }, [navigate]);
+
+  useEffect(() => {
+    if (!userIsAuthenticated) {
+      setCurrentUser(null);
+      setCurrentUserError("");
+      setIsCurrentUserLoading(false);
+      return undefined;
+    }
+
+    let isActive = true;
+    setCurrentUser(null);
+    setCurrentUserError("");
+    setIsCurrentUserLoading(true);
+    getCurrentUser()
+      .then((user) => {
+        if (isActive) {
+          setCurrentUser(user);
+        }
+      })
+      .catch((error) => {
+        if (isActive) {
+          setCurrentUserError(
+            error.message || "Unable to load account information.",
+          );
+        }
+      })
+      .finally(() => {
+        if (isActive) {
+          setIsCurrentUserLoading(false);
+        }
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [accessToken, identityRetry, userIsAuthenticated]);
 
   useEffect(() => {
     if (path === "/login" && userIsAuthenticated) {
@@ -632,28 +737,87 @@ function App() {
   const handleLogout = useCallback(() => {
     clearAccessToken();
     setAccessToken(null);
+    setCurrentUser(null);
+    setCurrentUserError("");
     navigate("/login", true);
   }, [navigate]);
 
   if (path === "/register") {
     return <RegistrationPage />;
   }
+  if (path === "/login" && !userIsAuthenticated) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
+  if (path === "/technician" && !userIsAuthenticated) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
+  if (path === "/admin/users" && !userIsAuthenticated) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
+  if (userIsAuthenticated && isCurrentUserLoading) {
+    return <AccountState isLoading />;
+  }
+  if (userIsAuthenticated && currentUserError) {
+    return (
+      <AccountState
+        error={currentUserError}
+        onRetry={() => setIdentityRetry((attempt) => attempt + 1)}
+      />
+    );
+  }
+  if (path === "/technician") {
+    if (
+      currentUser?.role !== "technician" &&
+      currentUser?.role !== "administrator"
+    ) {
+      return <AccessDeniedPage onBack={() => navigate("/", true)} />;
+    }
+    return (
+      <TechnicianDashboard
+        isUserAuthenticated={userIsAuthenticated}
+        onLogout={handleLogout}
+        userRole={currentUser?.role}
+      />
+    );
+  }
+  if (path === "/admin/users") {
+    if (currentUser?.role !== "administrator") {
+      return (
+        <AccessDeniedPage
+          onBack={() => navigate("/", true)}
+          title="Administrator access required"
+          description="User management is available to administrators only."
+        />
+      );
+    }
+    return (
+      <UserManagementPage
+        isUserAuthenticated={userIsAuthenticated}
+        onLogout={handleLogout}
+        currentUserId={currentUser.id}
+        onCurrentUserUpdate={(updatedUser) =>
+          setCurrentUser((user) =>
+            user?.id === updatedUser.id ? updatedUser : user,
+          )
+        }
+      />
+    );
+  }
   if (path === "/assets") {
     return (
       <AssetsPage
         isUserAuthenticated={userIsAuthenticated}
         onLogout={handleLogout}
+        userRole={currentUser?.role}
       />
     );
-  }
-  if (path === "/login" && !userIsAuthenticated) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
 
   return (
     <DashboardPage
       isUserAuthenticated={userIsAuthenticated}
       onLogout={handleLogout}
+      currentUserRole={currentUser?.role}
     />
   );
 }

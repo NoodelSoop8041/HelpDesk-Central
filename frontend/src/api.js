@@ -168,6 +168,83 @@ export async function getTickets() {
   return tickets;
 }
 
+export async function getCurrentUser() {
+  const user = await request("/api/auth/me");
+  if (
+    !user ||
+    typeof user !== "object" ||
+    !["employee", "technician", "administrator"].includes(user.role)
+  ) {
+    throw new Error("The API returned unexpected account information.");
+  }
+  return user;
+}
+
+const USER_ROLES = ["employee", "technician", "administrator"];
+
+function isAdminUser(user) {
+  return (
+    user &&
+    typeof user === "object" &&
+    !Array.isArray(user) &&
+    Number.isSafeInteger(user.id) &&
+    typeof user.full_name === "string" &&
+    typeof user.email === "string" &&
+    USER_ROLES.includes(user.role) &&
+    typeof user.created_at === "string" &&
+    typeof user.is_active === "boolean"
+  );
+}
+
+export async function getAdminUsers() {
+  const users = await request("/api/admin/users");
+  if (!Array.isArray(users) || users.some((user) => !isAdminUser(user))) {
+    throw new Error("The API returned an unexpected user list.");
+  }
+  return users;
+}
+
+export async function updateAdminUserRole(userId, role, reason) {
+  validatePositiveId(userId, "user ID");
+  const normalizedReason = typeof reason === "string" ? reason.trim() : "";
+  if (
+    !USER_ROLES.includes(role) ||
+    !normalizedReason ||
+    normalizedReason.length > 500
+  ) {
+    throw new Error("A valid role and audit reason are required.");
+  }
+
+  const user = await request(`/api/admin/users/${userId}/role`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role, reason: normalizedReason }),
+  });
+  if (!isAdminUser(user)) {
+    throw new Error("The API returned unexpected user information.");
+  }
+  return user;
+}
+
+export async function getTechnicianTickets() {
+  const tickets = await request("/api/technician/tickets");
+  if (!Array.isArray(tickets)) {
+    throw new Error("The API returned an unexpected technician ticket list.");
+  }
+  return tickets;
+}
+
+export async function getTechnicianTicket(ticketId) {
+  if (!Number.isSafeInteger(ticketId) || ticketId < 1) {
+    throw new Error("A valid ticket ID is required.");
+  }
+  const ticket = await request(`/api/technician/tickets/${ticketId}`);
+  if (!ticket || typeof ticket !== "object" || Array.isArray(ticket)) {
+    throw new Error("The API returned an unexpected ticket.");
+  }
+  return ticket;
+}
+
 export async function getTicketStats() {
   const stats = await request("/api/tickets/stats");
   const countFields = [
@@ -199,6 +276,87 @@ export async function getAssets() {
     throw new Error("The API returned an unexpected asset list.");
   }
   return assets;
+}
+
+export async function getMyAssignedAssets() {
+  const assignments = await request("/api/assets/my");
+  if (
+    !Array.isArray(assignments) ||
+    assignments.some(
+      (assignment) =>
+        !assignment ||
+        typeof assignment !== "object" ||
+        !assignment.asset ||
+        typeof assignment.asset !== "object",
+    )
+  ) {
+    throw new Error("The API returned an unexpected assigned asset list.");
+  }
+  return assignments;
+}
+
+export async function getEligibleEmployees() {
+  const employees = await request("/api/assets/eligible-employees");
+  if (
+    !Array.isArray(employees) ||
+    employees.some(
+      (employee) =>
+        !Number.isSafeInteger(employee?.id) ||
+        typeof employee.full_name !== "string" ||
+        typeof employee.email !== "string",
+    )
+  ) {
+    throw new Error("The API returned an unexpected employee list.");
+  }
+  return employees;
+}
+
+function validatePositiveId(value, label) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`A valid ${label} is required.`);
+  }
+}
+
+export async function getAssetAssignments(assetId) {
+  validatePositiveId(assetId, "asset ID");
+  const assignments = await request(`/api/assets/${assetId}/assignments`);
+  if (!Array.isArray(assignments)) {
+    throw new Error("The API returned an unexpected assignment history.");
+  }
+  return assignments;
+}
+
+export function assignAsset(assetId, employeeUserId) {
+  validatePositiveId(assetId, "asset ID");
+  validatePositiveId(employeeUserId, "employee ID");
+  return request(`/api/assets/${assetId}/assignments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ employee_user_id: employeeUserId }),
+  });
+}
+
+export function reassignAsset(assetId, assignmentId, employeeUserId) {
+  validatePositiveId(assetId, "asset ID");
+  validatePositiveId(assignmentId, "assignment ID");
+  validatePositiveId(employeeUserId, "employee ID");
+  return request(
+    `/api/assets/${assetId}/assignments/${assignmentId}/reassign`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ employee_user_id: employeeUserId }),
+    },
+  );
+}
+
+export function returnAsset(assetId, assignmentId) {
+  validatePositiveId(assetId, "asset ID");
+  validatePositiveId(assignmentId, "assignment ID");
+  return request(
+    `/api/assets/${assetId}/assignments/${assignmentId}/return`,
+    { method: "POST" },
+  );
 }
 
 export function createAsset(asset) {
