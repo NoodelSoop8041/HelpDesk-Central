@@ -6,7 +6,12 @@ from sqlalchemy import String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
-from app.enums import AssetStatus, TicketPriority, TicketStatus
+from app.enums import (
+    AssetStatus,
+    HardwareAssetStatus,
+    TicketPriority,
+    TicketStatus,
+)
 
 
 def enum_values(enum_type: type[PythonEnum]) -> list[str]:
@@ -137,4 +142,58 @@ class Asset(Base):
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
+    )
+
+
+class HardwareAsset(Base):
+    __tablename__ = "hardware_assets"
+    __table_args__ = (
+        UniqueConstraint("serial_number", name="uq_hardware_assets_serial_number"),
+        CheckConstraint(
+            "length(trim(device_type)) > 0",
+            name="ck_hardware_assets_device_type_nonempty",
+        ),
+        CheckConstraint(
+            "length(trim(manufacturer)) > 0",
+            name="ck_hardware_assets_manufacturer_nonempty",
+        ),
+        CheckConstraint(
+            "length(trim(model)) > 0",
+            name="ck_hardware_assets_model_nonempty",
+        ),
+        CheckConstraint(
+            "length(trim(serial_number)) > 0",
+            name="ck_hardware_assets_serial_number_nonempty",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    manufacturer: Mapped[str] = mapped_column(String(200), nullable=False)
+    model: Mapped[str] = mapped_column(String(200), nullable=False)
+    serial_number: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[HardwareAssetStatus] = mapped_column(
+        SQLAlchemyEnum(
+            HardwareAssetStatus,
+            name="hardware_asset_status",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
+        nullable=False,
+        default=HardwareAssetStatus.AVAILABLE,
+        server_default=HardwareAssetStatus.AVAILABLE.value,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+        onupdate=func.now(),
     )
