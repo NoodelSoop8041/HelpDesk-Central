@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -50,6 +51,25 @@ afterEach(() => {
 });
 
 describe("AssetsPage", () => {
+  it("shows a loading indicator until the inventory request completes", async () => {
+    let resolveInventory;
+    fetchMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveInventory = resolve;
+      }),
+    );
+    renderAssetsPage();
+
+    expect(screen.getByText("Loading assets…")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveInventory(apiResponse([]));
+    });
+    expect(
+      await screen.findByText("No assets have been registered yet."),
+    ).toBeInTheDocument();
+  });
+
   it("loads an empty inventory and renders hardware asset columns", async () => {
     fetchMock.mockResolvedValue(apiResponse([]));
     renderAssetsPage();
@@ -112,6 +132,10 @@ describe("AssetsPage", () => {
     expect(
       await screen.findByRole("cell", { name: "ThinkPad T14" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Laptop" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Lenovo" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "SN-1001" })).toBeInTheDocument();
+    expect(screen.getByText("Assigned")).toHaveClass("asset-status");
 
     const createRequest = fetchMock.mock.calls.find(
       ([, options]) => options?.method === "POST",
@@ -125,6 +149,24 @@ describe("AssetsPage", () => {
       status: "Assigned",
     });
     expect(screen.getByLabelText("Device type")).toHaveValue("");
+  });
+
+  it("shows API errors and can retry loading the inventory", async () => {
+    const user = userEvent.setup();
+    fetchMock
+      .mockRejectedValueOnce(new Error("Network unavailable"))
+      .mockResolvedValueOnce(apiResponse([]));
+    renderAssetsPage();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Network unavailable",
+    );
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(
+      await screen.findByText("No assets have been registered yet."),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("reports duplicate serial numbers and preserves form entries", async () => {
