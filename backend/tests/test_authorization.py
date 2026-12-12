@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.auth import get_current_technician
 from app.database import SessionLocal
 from app.enums import UserRole
-from app.models import HardwareAsset, User
+from app.models import HardwareAsset, Ticket, User
 
 TICKET_PAYLOAD = {
     "title": "Authorization test ticket",
@@ -48,6 +48,111 @@ def create_database_asset() -> int:
         session.add(asset)
         session.commit()
         return asset.id
+
+
+def create_legacy_ticket() -> int:
+    with SessionLocal() as session:
+        ticket = Ticket(
+            title="Unowned legacy ticket",
+            description="This record predates verified ownership.",
+            requester="Legacy requester",
+        )
+        session.add(ticket)
+        session.commit()
+        return ticket.id
+
+
+@pytest.mark.parametrize(
+    "role",
+    [UserRole.TECHNICIAN, UserRole.ADMINISTRATOR],
+)
+def test_technician_api_returns_all_tickets_including_legacy_records(
+    authenticated_client: TestClient,
+    role: UserRole,
+) -> None:
+    first_ticket = authenticated_client.post(
+        "/api/tickets",
+        json=TICKET_PAYLOAD,
+    )
+    registration = authenticated_client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Second Employee",
+            "email": "second.employee@example.com",
+            "password": "second-employee-password",
+        },
+    )
+    assert first_ticket.status_code == 201
+    assert registration.status_code == 201
+    login = authenticated_client.post(
+        "/api/auth/login",
+        json={
+            "email": "second.employee@example.com",
+            "password": "second-employee-password",
+        },
+    )
+    assert login.status_code == 200
+    second_ticket = authenticated_client.post(
+        "/api/tickets",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+        json={**TICKET_PAYLOAD, "title": "Second employee ticket"},
+    )
+    assert second_ticket.status_code == 201
+    legacy_ticket_id = create_legacy_ticket()
+    set_current_user_role(role)
+
+    list_response = authenticated_client.get("/api/technician/tickets")
+    second_detail_response = authenticated_client.get(
+        f"/api/technician/tickets/{second_ticket.json()['id']}"
+    )
+    legacy_detail_response = authenticated_client.get(
+        f"/api/technician/tickets/{legacy_ticket_id}"
+    )
+
+    assert list_response.status_code == 200
+    tickets = list_response.json()
+    assert {ticket["id"] for ticket in tickets} == {
+        first_ticket.json()["id"],
+        second_ticket.json()["id"],
+        legacy_ticket_id,
+    }
+    assert second_detail_response.status_code == 200
+    assert second_detail_response.json()["requester"] == TICKET_PAYLOAD["requester"]
+    assert legacy_detail_response.status_code == 200
+    assert legacy_detail_response.json()["title"] == "Unowned legacy ticket"
+    assert {
+        "id",
+        "requester",
+        "title",
+        "description",
+        "priority",
+        "status",
+        "created_at",
+    }.issubset(legacy_detail_response.json())
+
+
+def test_employee_cannot_access_technician_ticket_routes(
+    authenticated_client: TestClient,
+) -> None:
+    created = authenticated_client.post(
+        "/api/tickets",
+        json=TICKET_PAYLOAD,
+    )
+    assert created.status_code == 201
+
+    list_response = authenticated_client.get("/api/technician/tickets")
+    detail_response = authenticated_client.get(
+        f"/api/technician/tickets/{created.json()['id']}"
+    )
+    own_tickets_response = authenticated_client.get("/api/tickets")
+    own_detail_response = authenticated_client.get(
+        f"/api/tickets/{created.json()['id']}"
+    )
+
+    assert list_response.status_code == 403
+    assert detail_response.status_code == 403
+    assert own_tickets_response.status_code == 200
+    assert own_detail_response.status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -258,6 +363,8 @@ def test_role_management_is_administrator_only(
 def protected_requests() -> list[tuple[str, str, dict[str, Any] | None]]:
     return [
         ("GET", "/api/tickets", None),
+        ("GET", "/api/technician/tickets", None),
+        ("GET", "/api/technician/tickets/1", None),
         ("GET", "/api/tickets/stats", None),
         ("GET", "/api/tickets/1", None),
         ("POST", "/api/tickets", TICKET_PAYLOAD),
