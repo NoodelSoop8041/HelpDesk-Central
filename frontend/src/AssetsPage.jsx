@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, createAsset, getAssets, updateAsset } from "./api.js";
+import {
+  ApiError,
+  assignAsset,
+  createAsset,
+  getAssetAssignments,
+  getAssets,
+  getEligibleEmployees,
+  getMyAssignedAssets,
+  reassignAsset,
+  returnAsset,
+  updateAsset,
+} from "./api.js";
 import ProfileMenu from "./ProfileMenu.jsx";
 
 const requiredAssetFields = [
@@ -38,8 +49,6 @@ const initialForm = {
   status: "Available",
 };
 
-const assetStatuses = ["Available", "Assigned", "Retired"];
-
 function validateForm(form) {
   const errors = {};
   for (const field of requiredAssetFields) {
@@ -50,35 +59,81 @@ function validateForm(form) {
   return errors;
 }
 
+function formatDate(value) {
+  if (!value) {
+    return "Unknown";
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Unknown"
+    : date.toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+}
+
+function assetStatusClass(status) {
+      return `asset-status asset-status-${status.toLowerCase()}`;
+}
+
 function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
+  const isEmployee = userRole === "employee";
+  const canManageAssets =
+    isUserAuthenticated &&
+    ["technician", "administrator"].includes(userRole);
+  const canViewAssets = isEmployee && isUserAuthenticated;
+  const canViewPage = canManageAssets || canViewAssets;
   const [assets, setAssets] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState(initialForm);
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingAssetId, setEditingAssetId] = useState(null);
+  const [editingAsset, setEditingAsset] = useState(null);
   const [touched, setTouched] = useState({});
   const [formError, setFormError] = useState("");
   const [formNotice, setFormNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectedAsset, setSelectedAsset] = useState(null);
+  const [assignmentHistory, setAssignmentHistory] = useState(null);
+  const [eligibleEmployees, setEligibleEmployees] = useState([]);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
+  const [assignmentError, setAssignmentError] = useState("");
+  const [assignmentNotice, setAssignmentNotice] = useState("");
+  const [isAssignmentLoading, setIsAssignmentLoading] = useState(false);
+  const [isAssignmentSubmitting, setIsAssignmentSubmitting] = useState(false);
   const submissionInFlight = useRef(false);
   const validationErrors = validateForm(form);
   const canSubmit = Object.keys(validationErrors).length === 0;
 
   const refreshAssets = useCallback(async () => {
+    if (!canViewPage) {
+      setAssets([]);
+      setIsLoading(false);
+      return false;
+    }
     setIsLoading(true);
     setLoadError("");
     try {
-      setAssets(await getAssets());
+      if (canManageAssets) {
+        setAssets(await getAssets());
+      } else {
+        const assignments = await getMyAssignedAssets();
+        setAssets(
+          assignments.map((assignment) => ({
+            ...assignment.asset,
+            assigned_at: assignment.assigned_at,
+          })),
+        );
+      }
       return true;
     } catch (error) {
       setAssets(null);
-      setLoadError(error.message || "Unable to load the asset inventory.");
+      setLoadError(error.message || "Unable to load equipment.");
       return false;
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [canManageAssets, canViewPage]);
 
   useEffect(() => {
     refreshAssets();
@@ -95,7 +150,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
   }
 
   function startAddingAsset() {
-    setEditingAssetId(null);
+    setEditingAsset(null);
     setForm({ ...initialForm });
     setTouched({});
     setFormError("");
@@ -104,7 +159,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
   }
 
   function startEditingAsset(asset) {
-    setEditingAssetId(asset.id);
+    setEditingAsset(asset);
     setForm({
       device_type: asset.device_type,
       manufacturer: asset.manufacturer,
@@ -120,7 +175,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
 
   function cancelForm() {
     setIsFormOpen(false);
-    setEditingAssetId(null);
+    setEditingAsset(null);
     setForm({ ...initialForm });
     setTouched({});
     setFormError("");
@@ -144,22 +199,24 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
 
     submissionInFlight.current = true;
     setIsSubmitting(true);
+    const isEditing = editingAsset !== null;
     const payload = {
-      ...form,
       ...Object.fromEntries(
         requiredAssetFields.map(({ name }) => [name, form[name].trim()]),
       ),
     };
+    if (isEditing && editingAsset.status === "Available") {
+      payload.status = form.status;
+    }
 
     try {
-      const isEditing = editingAssetId !== null;
       const savedAsset = isEditing
-        ? await updateAsset(editingAssetId, payload)
+        ? await updateAsset(editingAsset.id, payload)
         : await createAsset(payload);
       setForm({ ...initialForm });
       setTouched({});
       setIsFormOpen(false);
-      setEditingAssetId(null);
+      setEditingAsset(null);
       const refreshed = await refreshAssets();
       const message = `Asset ${savedAsset.serial_number}`;
       setFormNotice(
@@ -169,13 +226,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
       );
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        setFormError(
-          "That serial number is already registered. Use a unique serial number.",
-        );
-        setTouched((currentTouched) => ({
-          ...currentTouched,
-          serial_number: true,
-        }));
+        setFormError(error.message);
       } else if (error instanceof ApiError && error.status === 422) {
         setFormError(error.message);
       } else if (error instanceof ApiError && error.status === 401) {
@@ -194,6 +245,102 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
       setIsSubmitting(false);
     }
   }
+
+  async function openAssignmentManager(asset) {
+    setSelectedAsset(asset);
+    setAssignmentHistory(null);
+    setEligibleEmployees([]);
+    setSelectedEmployeeId("");
+    setAssignmentError("");
+    setAssignmentNotice("");
+    setIsAssignmentLoading(true);
+    try {
+      const [history, employees] = await Promise.all([
+        getAssetAssignments(asset.id),
+        getEligibleEmployees(),
+      ]);
+      setAssignmentHistory(history);
+      setEligibleEmployees(employees);
+      setSelectedEmployeeId(employees[0] ? String(employees[0].id) : "");
+    } catch (error) {
+      setAssignmentError(
+        error.message || "Unable to load assignment information.",
+      );
+    } finally {
+      setIsAssignmentLoading(false);
+    }
+  }
+
+  async function handleAssignmentAction(action) {
+    if (
+      !selectedAsset ||
+      isAssignmentSubmitting ||
+      (action !== "return" && !selectedEmployeeId)
+    ) {
+      return;
+    }
+
+    const activeAssignment = assignmentHistory?.find(
+      (assignment) => assignment.returned_at === null,
+    );
+    setIsAssignmentSubmitting(true);
+    setAssignmentError("");
+    setAssignmentNotice("");
+    try {
+      if (action === "assign") {
+        await assignAsset(selectedAsset.id, Number(selectedEmployeeId));
+      } else if (action === "reassign" && activeAssignment) {
+        await reassignAsset(
+          selectedAsset.id,
+          activeAssignment.id,
+          Number(selectedEmployeeId),
+        );
+      } else if (action === "return" && activeAssignment) {
+        await returnAsset(selectedAsset.id, activeAssignment.id);
+      }
+
+      const refreshed = await refreshAssets();
+      const [history] = await Promise.all([
+        getAssetAssignments(selectedAsset.id),
+      ]);
+      setAssignmentHistory(history);
+      setSelectedAsset({
+        ...selectedAsset,
+        status:
+          action === "return"
+            ? "Available"
+            : action === "assign" || action === "reassign"
+              ? "Assigned"
+              : selectedAsset.status,
+      });
+      setAssignmentNotice(
+        refreshed
+          ? `Equipment ${action === "return" ? "returned" : action === "assign" ? "assigned" : "reassigned"} successfully.`
+          : "The assignment was saved, but the inventory could not be refreshed.",
+      );
+    } catch (error) {
+      setAssignmentError(
+        error.message || "Unable to update this equipment assignment.",
+      );
+    } finally {
+      setIsAssignmentSubmitting(false);
+    }
+  }
+
+  const activeAssignment = assignmentHistory?.find(
+    (assignment) => assignment.returned_at === null,
+  );
+  const requiresReconciliation =
+    selectedAsset?.status === "Assigned" &&
+    assignmentHistory !== null &&
+    activeAssignment === undefined;
+  const canAssign =
+    selectedAsset?.status === "Available" &&
+    assignmentHistory !== null &&
+    activeAssignment === undefined;
+  const canReassign =
+    selectedAsset?.status === "Assigned" && activeAssignment !== undefined;
+  const pageTitle = isEmployee ? "My assigned equipment" : "Asset inventory";
 
   return (
     <div className="app-shell">
@@ -217,7 +364,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
           )}
           <a className="nav-link active" href="/assets" aria-current="page">
             <span className="nav-icon asset-icon" aria-hidden="true" />
-            Assets
+            {isEmployee ? "My equipment" : "Assets"}
           </a>
         </nav>
 
@@ -229,7 +376,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
 
       <main className="main-content">
         <header className="topbar">
-          <p>IT Service Desk <span>/</span> Assets</p>
+          <p>IT Service Desk <span>/</span> {pageTitle}</p>
           <ProfileMenu
             isUserAuthenticated={isUserAuthenticated}
             onLogout={onLogout}
@@ -239,19 +386,21 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
         <div className="dashboard-content">
           <section className="page-heading" aria-labelledby="assets-page-title">
             <div>
-              <p className="eyebrow">INVENTORY</p>
-              <h1 id="assets-page-title">Asset inventory</h1>
+              <p className="eyebrow">{isEmployee ? "MY EQUIPMENT" : "INVENTORY"}</p>
+              <h1 id="assets-page-title">{pageTitle}</h1>
               <p className="page-description">
-                Browse the inventory and keep equipment records up to date.
+                {isEmployee
+                  ? "Equipment currently assigned to your account."
+                  : "Browse the inventory and manage company equipment."}
               </p>
             </div>
             <span className="data-notice">
               <span className="status-dot" aria-hidden="true" />
               {isLoading
-                ? "Loading assets"
+                ? "Loading equipment"
                 : loadError
-                  ? "Asset data unavailable"
-                  : `${assets.length} assets registered`}
+                  ? "Equipment data unavailable"
+                  : `${assets?.length ?? 0} ${isEmployee ? "items assigned" : "assets registered"}`}
             </span>
           </section>
 
@@ -261,10 +410,21 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
             </p>
           )}
 
+          {!isUserAuthenticated && (
+            <p className="asset-access-notice">
+              <a href="/login">Log in</a> to view your assigned equipment.
+            </p>
+          )}
+          {isUserAuthenticated && !canViewPage && (
+            <p className="asset-access-notice" role="alert">
+              An employee or IT staff account is required to view equipment.
+            </p>
+          )}
+
           {loadError && (
             <div className="data-state error-state panel" role="alert">
               <div>
-                <h2>Asset inventory could not be loaded</h2>
+                <h2>Equipment could not be loaded</h2>
                 <p>{loadError}</p>
               </div>
               <button
@@ -277,96 +437,291 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
             </div>
           )}
 
-          <section className="panel inventory-panel" aria-labelledby="assets-table-title">
-            <div className="panel-heading">
-              <div>
-                <h2 id="assets-table-title">Registered assets</h2>
-                <p>Assets are listed by device type, manufacturer, and model.</p>
+          {canViewPage && (
+            <section
+              className="panel inventory-panel"
+              aria-labelledby="assets-table-title"
+            >
+              <div className="panel-heading">
+                <div>
+                  <h2 id="assets-table-title">
+                    {isEmployee ? "Equipment assigned to you" : "Registered assets"}
+                  </h2>
+                  <p>
+                    {isEmployee
+                      ? "Only active assignments for your account are shown."
+                      : "Assets are listed by device type, manufacturer, and model."}
+                  </p>
+                </div>
+                <div className="asset-panel-actions">
+                  {assets && <span className="asset-count">{assets.length}</span>}
+                  {canManageAssets && (
+                    <>
+                      <button
+                        className="button-secondary"
+                        type="button"
+                        onClick={refreshAssets}
+                        disabled={isLoading}
+                      >
+                        Refresh
+                      </button>
+                      <button
+                        className="button-primary"
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={startAddingAsset}
+                      >
+                        Add asset
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="asset-panel-actions">
-                {assets && <span className="asset-count">{assets.length}</span>}
-                {isUserAuthenticated && (
-                  <button
-                    className="button-primary"
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={startAddingAsset}
-                  >
-                    Add asset
-                  </button>
-                )}
-              </div>
-            </div>
 
-            {!isUserAuthenticated && (
-              <p className="asset-access-notice">
-                <a href="/login">Log in</a> to add or edit equipment.
-              </p>
-            )}
+              {isLoading && (
+                <div className="data-state" role="status" aria-live="polite">
+                  <span className="loading-spinner" aria-hidden="true" />
+                  {isEmployee
+                    ? "Loading assigned equipment…"
+                    : "Loading assets…"}
+                </div>
+              )}
 
-            {isLoading && (
-              <div className="data-state" role="status" aria-live="polite">
-                <span className="loading-spinner" aria-hidden="true" />
-                Loading assets…
-              </div>
-            )}
-
-            {!isLoading && !loadError && assets && (
-              <div className="asset-table-scroll">
-                <table className="asset-table">
-                  <caption>Registered IT assets</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Device type</th>
-                      <th scope="col">Manufacturer</th>
-                      <th scope="col">Model</th>
-                      <th scope="col">Serial number</th>
-                      <th scope="col">Status</th>
-                      {isUserAuthenticated && <th scope="col">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {assets.length === 0 ? (
+              {!isLoading && !loadError && assets && (
+                <div className="asset-table-scroll">
+                  <table className="asset-table">
+                    <caption>
+                      {isEmployee
+                        ? "Equipment assigned to your account"
+                        : "Registered IT assets"}
+                    </caption>
+                    <thead>
                       <tr>
-                        <td colSpan={isUserAuthenticated ? 6 : 5}>
-                          <div className="asset-table-empty" role="status">
-                            No assets have been registered yet.
-                          </div>
-                        </td>
+                        <th scope="col">Device type</th>
+                        <th scope="col">Manufacturer</th>
+                        <th scope="col">Model</th>
+                        <th scope="col">Serial number</th>
+                        <th scope="col">Status</th>
+                        {isEmployee && <th scope="col">Assigned since</th>}
+                        {canManageAssets && <th scope="col">Actions</th>}
                       </tr>
-                    ) : (
-                      assets.map((asset) => (
-                        <tr key={asset.id}>
-                          <td>{asset.device_type}</td>
-                          <td>{asset.manufacturer}</td>
-                          <td>{asset.model}</td>
-                          <td className="asset-tag-cell">{asset.serial_number}</td>
-                          <td>
-                            <span className="asset-status">{asset.status}</span>
+                    </thead>
+                    <tbody>
+                      {assets.length === 0 ? (
+                        <tr>
+                          <td colSpan={canManageAssets ? 6 : isEmployee ? 6 : 5}>
+                            <div className="asset-table-empty" role="status">
+                              {isEmployee
+                                ? "No equipment is currently assigned to your account."
+                                : "No assets have been registered yet."}
+                            </div>
                           </td>
-                          {isUserAuthenticated && (
-                            <td>
-                              <button
-                                className="button-secondary asset-edit-button"
-                                type="button"
-                                disabled={isSubmitting}
-                                onClick={() => startEditingAsset(asset)}
-                                aria-label={`Edit ${asset.serial_number}`}
-                              >
-                                Edit
-                              </button>
-                            </td>
-                          )}
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+                      ) : (
+                        assets.map((asset) => (
+                          <tr key={asset.id}>
+                            <td>{asset.device_type}</td>
+                            <td>{asset.manufacturer}</td>
+                            <td>{asset.model}</td>
+                            <td className="asset-tag-cell">{asset.serial_number}</td>
+                            <td>
+                              <span className={assetStatusClass(asset.status)}>
+                                {asset.status}
+                              </span>
+                            </td>
+                            {isEmployee && (
+                              <td>{formatDate(asset.assigned_at)}</td>
+                            )}
+                            {canManageAssets && (
+                              <td>
+                                <div className="asset-row-actions">
+                                  <button
+                                    className="button-secondary asset-edit-button"
+                                    type="button"
+                                    disabled={isSubmitting || isAssignmentSubmitting}
+                                    onClick={() => startEditingAsset(asset)}
+                                    aria-label={`Edit ${asset.serial_number}`}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    className="button-secondary asset-edit-button"
+                                    type="button"
+                                    onClick={() => openAssignmentManager(asset)}
+                                    aria-label={`Manage assignment for ${asset.serial_number}`}
+                                  >
+                                    Assignment
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
 
-          {isFormOpen && (
+          {selectedAsset && canManageAssets && (
+            <section
+              className="panel assignment-panel"
+              aria-labelledby="assignment-panel-title"
+            >
+              <div className="panel-heading">
+                <div>
+                  <h2 id="assignment-panel-title">
+                    Assignment: {selectedAsset.serial_number}
+                  </h2>
+                  <p>
+                    Current asset status:{" "}
+                    <span className={assetStatusClass(selectedAsset.status)}>
+                      {selectedAsset.status}
+                    </span>
+                  </p>
+                </div>
+                <button
+                  className="button-secondary"
+                  type="button"
+                  onClick={() => setSelectedAsset(null)}
+                >
+                  Close
+                </button>
+              </div>
+
+              {assignmentNotice && (
+                <p className="inline-message success-message" role="status">
+                  {assignmentNotice}
+                </p>
+              )}
+              {assignmentError && (
+                <p className="inline-message error-message" role="alert">
+                  {assignmentError}
+                </p>
+              )}
+              {isAssignmentLoading && (
+                <div className="data-state" role="status">
+                  <span className="loading-spinner" aria-hidden="true" />
+                  Loading assignment history…
+                </div>
+              )}
+
+              {!isAssignmentLoading && assignmentHistory && (
+                <>
+                  {activeAssignment && (
+                    <p className="current-assignment" role="status">
+                      Currently assigned to{" "}
+                      <strong>{activeAssignment.employee.full_name}</strong>
+                      {" "}({activeAssignment.employee.email}) since{" "}
+                      {formatDate(activeAssignment.assigned_at)}.
+                    </p>
+                  )}
+                  {requiresReconciliation && (
+                    <p className="inline-message error-message" role="alert">
+                      This asset is marked Assigned but has no verified active
+                      assignment. Manual staff reconciliation is required.
+                    </p>
+                  )}
+                  {assignmentHistory.length === 0 && (
+                    <p className="asset-table-empty" role="status">
+                      No assignment history is recorded for this asset.
+                    </p>
+                  )}
+                  <div className="assignment-history">
+                    <h3>Assignment history</h3>
+                    {assignmentHistory.length > 0 && (
+                      <ol>
+                        {assignmentHistory.map((assignment) => (
+                          <li key={assignment.id}>
+                            <strong>{assignment.employee.full_name}</strong>
+                            <span>{assignment.employee.email}</span>
+                            <span>
+                              Assigned {formatDate(assignment.assigned_at)} by{" "}
+                              {assignment.assigned_by.full_name}
+                            </span>
+                            {assignment.returned_at && (
+                              <span>
+                                Returned {formatDate(assignment.returned_at)} by{" "}
+                                {assignment.returned_by?.full_name ?? "Unknown"}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+
+                  {(canAssign || canReassign) && !requiresReconciliation && (
+                    <div className="assignment-controls">
+                      <label className="asset-form-field" htmlFor="assignment-employee">
+                        Assign to employee
+                        <select
+                          id="assignment-employee"
+                          value={selectedEmployeeId}
+                          disabled={
+                            isAssignmentSubmitting || eligibleEmployees.length === 0
+                          }
+                          onChange={(event) =>
+                            setSelectedEmployeeId(event.target.value)
+                          }
+                        >
+                          {eligibleEmployees.map((employee) => (
+                            <option key={employee.id} value={employee.id}>
+                              {employee.full_name} ({employee.email})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {eligibleEmployees.length === 0 && (
+                        <p>No active employee accounts are available.</p>
+                      )}
+                      {canAssign && (
+                        <button
+                          className="button-primary"
+                          type="button"
+                          disabled={
+                            isAssignmentSubmitting || !selectedEmployeeId
+                          }
+                          onClick={() => handleAssignmentAction("assign")}
+                        >
+                          {isAssignmentSubmitting ? "Assigning…" : "Assign"}
+                        </button>
+                      )}
+                      {canReassign && (
+                        <>
+                          <button
+                            className="button-primary"
+                            type="button"
+                            disabled={
+                              isAssignmentSubmitting ||
+                              !selectedEmployeeId ||
+                              Number(selectedEmployeeId) ===
+                                activeAssignment.employee.id
+                            }
+                            onClick={() => handleAssignmentAction("reassign")}
+                          >
+                            {isAssignmentSubmitting ? "Reassigning…" : "Reassign"}
+                          </button>
+                          <button
+                            className="button-secondary"
+                            type="button"
+                            disabled={isAssignmentSubmitting}
+                            onClick={() => handleAssignmentAction("return")}
+                          >
+                            {isAssignmentSubmitting ? "Returning…" : "Return"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {isFormOpen && canManageAssets && (
             <section
               className="panel asset-registration-panel"
               aria-labelledby="asset-form-title"
@@ -374,7 +729,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
               <div className="panel-heading">
                 <div>
                   <h2 id="asset-form-title">
-                    {editingAssetId === null ? "Add asset" : "Edit asset"}
+                    {editingAsset === null ? "Add asset" : "Edit asset"}
                   </h2>
                   <p>All hardware details are required.</p>
                 </div>
@@ -426,22 +781,27 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
                   );
                 })}
 
-                <label className="asset-form-field" htmlFor="asset-status">
-                  Status
-                  <select
-                    id="asset-status"
-                    name="status"
-                    disabled={isSubmitting}
-                    value={form.status}
-                    onChange={(event) => updateField("status", event.target.value)}
-                  >
-                    {assetStatuses.map((status) => (
-                      <option key={status} value={status}>
-                        {status}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {editingAsset?.status === "Available" && (
+                  <label className="asset-form-field" htmlFor="asset-status">
+                    Status
+                    <select
+                      id="asset-status"
+                      name="status"
+                      disabled={isSubmitting}
+                      value={form.status}
+                      onChange={(event) => updateField("status", event.target.value)}
+                    >
+                      <option value="Available">Available</option>
+                      <option value="Retired">Retired</option>
+                    </select>
+                  </label>
+                )}
+                {editingAsset?.status === "Assigned" && (
+                  <p className="asset-access-notice">
+                    Return the verified assignment before retiring this asset.
+                    Legacy assignments require staff reconciliation.
+                  </p>
+                )}
 
                 <div className="asset-form-actions">
                   <button
@@ -459,7 +819,7 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
                   >
                     {isSubmitting
                       ? "Saving asset…"
-                      : editingAssetId === null
+                      : editingAsset === null
                         ? "Create asset"
                         : "Save changes"}
                   </button>

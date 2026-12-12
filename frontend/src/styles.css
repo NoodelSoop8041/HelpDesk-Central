@@ -834,15 +834,97 @@ h1 {
 .asset-status {
   display: inline-block;
   border-radius: 12px;
-  background: #edf5f2;
-  color: #397c64;
   font-size: 10px;
   padding: 4px 8px;
+}
+
+.asset-status-available {
+  background: #edf5f2;
+  color: #397c64;
+}
+
+.asset-status-assigned {
+  background: #fff4df;
+  color: #8a6518;
+}
+
+.asset-status-retired {
+  background: #eef0f3;
+  color: #68737e;
 }
 
 .asset-edit-button {
   min-height: 30px;
   padding: 0 10px;
+}
+
+.asset-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assignment-panel {
+  min-width: 0;
+  margin-bottom: 20px;
+}
+
+.current-assignment {
+  border-left: 3px solid #4caf82;
+  color: #53616e;
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+}
+
+.assignment-history {
+  margin-top: 16px;
+}
+
+.assignment-history h3 {
+  color: #42515e;
+  font-size: 12px;
+  margin: 0 0 10px;
+}
+
+.assignment-history ol {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.assignment-history li {
+  display: grid;
+  gap: 4px;
+  border-bottom: 1px solid #edf0f3;
+  color: #71808e;
+  font-size: 10px;
+  padding: 8px 0;
+}
+
+.assignment-history li strong {
+  color: #42515e;
+}
+
+.assignment-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.assignment-controls .asset-form-field {
+  flex: 1 1 280px;
+}
+
+.assignment-controls > p {
+  color: #71808e;
+  font-size: 11px;
+  margin: 0;
 }
 
 .asset-table-empty {

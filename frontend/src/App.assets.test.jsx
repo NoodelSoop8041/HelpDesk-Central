@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 import App from "./App.jsx";
+import { storeAccessToken } from "./api.js";
 
 const fetchMock = vi.fn();
 
@@ -33,19 +34,36 @@ afterEach(() => {
 
 describe("App asset routing", () => {
   it("opens the inventory page directly at /assets", async () => {
-    fetchMock.mockResolvedValue(apiResponse([]));
+    storeAccessToken("test.jwt.token", 1800);
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith("/api/auth/me")) {
+        return apiResponse({
+          id: 1,
+          full_name: "Test Employee",
+          email: "employee@example.com",
+          role: "employee",
+          created_at: "2026-01-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/assets/my")) {
+        return apiResponse([]);
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
 
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: "Asset inventory" }),
+      await screen.findByRole("heading", { name: "My assigned equipment" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Assets" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "My equipment" })).toHaveAttribute(
       "aria-current",
       "page",
     );
     expect(
-      await screen.findByText("No assets have been registered yet."),
+      await screen.findByText(
+        "No equipment is currently assigned to your account.",
+      ),
     ).toBeInTheDocument();
   });
 

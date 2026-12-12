@@ -99,7 +99,7 @@ describe("Technician dashboard access and navigation", () => {
       if (url.endsWith("/api/auth/me")) {
         return apiResponse(currentUser("employee"));
       }
-      if (url.endsWith("/api/assets")) {
+      if (url.endsWith("/api/assets/my")) {
         return apiResponse([]);
       }
       throw new Error(`Unexpected request: ${url}`);
@@ -108,7 +108,7 @@ describe("Technician dashboard access and navigation", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: "Asset inventory" }),
+      await screen.findByRole("heading", { name: "My assigned equipment" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: "Technician tickets" }),

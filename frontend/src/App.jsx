@@ -165,7 +165,7 @@ function DashboardPage({
           )}
           <a className="nav-link" href="/assets">
             <span className="nav-icon asset-icon" aria-hidden="true" />
-            Assets
+            {currentUserRole === "employee" ? "My equipment" : "Assets"}
           </a>
         </nav>
 

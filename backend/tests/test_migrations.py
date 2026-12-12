@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
+import os
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from alembic import command
@@ -87,6 +89,49 @@ def create_legacy_ticket(engine: Engine) -> None:
         )
 
 
+def create_legacy_hardware_assets(engine: Engine) -> None:
+    metadata = MetaData()
+    assets = Table(
+        "hardware_assets",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("device_type", String(100), nullable=False),
+        Column("manufacturer", String(200), nullable=False),
+        Column("model", String(200), nullable=False),
+        Column("serial_number", String(200), nullable=False, unique=True),
+        Column("status", String(20), nullable=False, server_default="Available"),
+        Column("created_at", DateTime(timezone=True), nullable=False),
+        Column("updated_at", DateTime(timezone=True), nullable=False),
+    )
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            assets.insert(),
+            [
+                {
+                    "id": 1,
+                    "device_type": "Laptop",
+                    "manufacturer": "Example Corp",
+                    "model": "Legacy Available",
+                    "serial_number": "LEGACY-AVAILABLE",
+                    "status": "Available",
+                    "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    "updated_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                },
+                {
+                    "id": 2,
+                    "device_type": "Laptop",
+                    "manufacturer": "Example Corp",
+                    "model": "Legacy Assigned",
+                    "serial_number": "LEGACY-ASSIGNED",
+                    "status": "Assigned",
+                    "created_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
+                    "updated_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
+                },
+            ],
+        )
+
+
 def upgrade(engine: Engine) -> None:
     config = Config(str(MIGRATION_CONFIG))
     with engine.connect() as connection:
@@ -100,6 +145,7 @@ def test_role_migration_preserves_valid_roles_and_adds_constraints(
     engine = create_engine(f"sqlite:///{tmp_path / 'valid-roles.db'}")
     create_legacy_users(engine, ("employee", "technician", "administrator"))
     create_legacy_ticket(engine)
+    create_legacy_hardware_assets(engine)
 
     upgrade(engine)
 
@@ -152,6 +198,160 @@ def test_role_migration_preserves_valid_roles_and_adds_constraints(
             )
 
     engine.dispose()
+
+
+def test_assignment_migration_accepts_fresh_create_all_schema(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'fresh-assignments.db'}")
+    Base.metadata.create_all(engine)
+
+    upgrade(engine)
+
+    with engine.connect() as connection:
+        inspector = inspect(connection)
+        assert inspector.has_table("hardware_asset_assignments")
+        indexes = {
+            index["name"]: index
+            for index in inspector.get_indexes("hardware_asset_assignments")
+        }
+        assert "ix_hardware_asset_assignments_asset_id" in indexes
+        assert "ix_hardware_asset_assignments_employee_user_id" in indexes
+        assert indexes["uq_hardware_asset_assignments_active_asset"]["unique"]
+        index_sql = connection.scalar(
+            text(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' "
+                "AND name = 'uq_hardware_asset_assignments_active_asset'"
+            )
+        )
+        assert index_sql is not None
+        assert "WHERE returned_at IS NULL" in index_sql
+        assert len(inspector.get_foreign_keys("hardware_asset_assignments")) == 4
+        assert sum(
+            index["name"] == "uq_hardware_asset_assignments_active_asset"
+            for index in inspector.get_indexes("hardware_asset_assignments")
+        ) == 1
+
+    engine.dispose()
+
+
+def test_assignment_migration_preserves_existing_asset_rows_and_statuses(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'existing-assignments.db'}")
+    create_legacy_users(engine, ("employee",))
+    create_legacy_ticket(engine)
+    create_legacy_hardware_assets(engine)
+
+    upgrade(engine)
+
+    with engine.connect() as connection:
+        assets = connection.execute(
+            text(
+                "SELECT id, serial_number, status "
+                "FROM hardware_assets ORDER BY id"
+            )
+        ).all()
+        assert assets == [
+            (1, "LEGACY-AVAILABLE", "Available"),
+            (2, "LEGACY-ASSIGNED", "Assigned"),
+        ]
+        assert connection.scalar(
+            text("SELECT COUNT(*) FROM hardware_asset_assignments")
+        ) == 0
+
+    engine.dispose()
+
+
+def _postgres_engine_with_schema(url: str) -> tuple[Engine, str]:
+    schema = f"assignment_migration_{uuid4().hex}"
+    admin_engine = create_engine(url)
+    with admin_engine.begin() as connection:
+        connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    admin_engine.dispose()
+    engine = create_engine(
+        url,
+        connect_args={"options": f"-csearch_path={schema}"},
+    )
+    return engine, schema
+
+
+@pytest.mark.parametrize("fresh_schema", [True, False])
+@pytest.mark.skipif(
+    not os.getenv("HELPDESK_TEST_POSTGRES_URL"),
+    reason="Set HELPDESK_TEST_POSTGRES_URL to run PostgreSQL migration tests.",
+)
+def test_assignment_migration_on_postgresql(
+    fresh_schema: bool,
+) -> None:
+    engine, schema = _postgres_engine_with_schema(
+        os.environ["HELPDESK_TEST_POSTGRES_URL"]
+    )
+    try:
+        if fresh_schema:
+            Base.metadata.create_all(engine)
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO users "
+                        "(full_name, email, hashed_password, role, is_active) "
+                        "VALUES ('Postgres Employee', 'pg@example.com', "
+                        "'hash', 'employee', true)"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO hardware_assets "
+                        "(device_type, manufacturer, model, serial_number, status) "
+                        "VALUES ('Laptop', 'Example', 'Fresh', "
+                        "'PG-FRESH', 'Available')"
+                    )
+                )
+        else:
+            create_legacy_users(engine, ("employee",))
+            create_legacy_ticket(engine)
+            create_legacy_hardware_assets(engine)
+
+        upgrade(engine)
+
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            indexes = {
+                index["name"]: index
+                for index in inspector.get_indexes("hardware_asset_assignments")
+            }
+            assert indexes["uq_hardware_asset_assignments_active_asset"]["unique"]
+            index_definition = connection.scalar(
+                text(
+                    "SELECT indexdef FROM pg_indexes "
+                    "WHERE schemaname = current_schema() "
+                    "AND indexname = "
+                    "'uq_hardware_asset_assignments_active_asset'"
+                )
+            )
+            assert index_definition is not None
+            assert "WHERE (returned_at IS NULL)" in index_definition
+            assert inspector.has_table("hardware_asset_assignments")
+            if not fresh_schema:
+                rows = connection.execute(
+                    text(
+                        "SELECT id, serial_number, status "
+                        "FROM hardware_assets ORDER BY id"
+                    )
+                ).all()
+                assert rows == [
+                    (1, "LEGACY-AVAILABLE", "Available"),
+                    (2, "LEGACY-ASSIGNED", "Assigned"),
+                ]
+                assert connection.scalar(
+                    text("SELECT COUNT(*) FROM hardware_asset_assignments")
+                ) == 0
+    finally:
+        admin_engine = create_engine(os.environ["HELPDESK_TEST_POSTGRES_URL"])
+        with admin_engine.begin() as connection:
+            connection.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+        admin_engine.dispose()
+        engine.dispose()
 
 
 def test_ticket_ownership_migration_accepts_fresh_create_all_schema(

@@ -232,6 +232,87 @@ export async function getAssets() {
   return assets;
 }
 
+export async function getMyAssignedAssets() {
+  const assignments = await request("/api/assets/my");
+  if (
+    !Array.isArray(assignments) ||
+    assignments.some(
+      (assignment) =>
+        !assignment ||
+        typeof assignment !== "object" ||
+        !assignment.asset ||
+        typeof assignment.asset !== "object",
+    )
+  ) {
+    throw new Error("The API returned an unexpected assigned asset list.");
+  }
+  return assignments;
+}
+
+export async function getEligibleEmployees() {
+  const employees = await request("/api/assets/eligible-employees");
+  if (
+    !Array.isArray(employees) ||
+    employees.some(
+      (employee) =>
+        !Number.isSafeInteger(employee?.id) ||
+        typeof employee.full_name !== "string" ||
+        typeof employee.email !== "string",
+    )
+  ) {
+    throw new Error("The API returned an unexpected employee list.");
+  }
+  return employees;
+}
+
+function validatePositiveId(value, label) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`A valid ${label} is required.`);
+  }
+}
+
+export async function getAssetAssignments(assetId) {
+  validatePositiveId(assetId, "asset ID");
+  const assignments = await request(`/api/assets/${assetId}/assignments`);
+  if (!Array.isArray(assignments)) {
+    throw new Error("The API returned an unexpected assignment history.");
+  }
+  return assignments;
+}
+
+export function assignAsset(assetId, employeeUserId) {
+  validatePositiveId(assetId, "asset ID");
+  validatePositiveId(employeeUserId, "employee ID");
+  return request(`/api/assets/${assetId}/assignments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ employee_user_id: employeeUserId }),
+  });
+}
+
+export function reassignAsset(assetId, assignmentId, employeeUserId) {
+  validatePositiveId(assetId, "asset ID");
+  validatePositiveId(assignmentId, "assignment ID");
+  validatePositiveId(employeeUserId, "employee ID");
+  return request(
+    `/api/assets/${assetId}/assignments/${assignmentId}/reassign`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ employee_user_id: employeeUserId }),
+    },
+  );
+}
+
+export function returnAsset(assetId, assignmentId) {
+  validatePositiveId(assetId, "asset ID");
+  validatePositiveId(assignmentId, "assignment ID");
+  return request(
+    `/api/assets/${assetId}/assignments/${assignmentId}/return`,
+    { method: "POST" },
+  );
+}
+
 export function createAsset(asset) {
   return request("/api/assets", {
     method: "POST",

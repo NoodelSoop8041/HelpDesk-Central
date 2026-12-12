@@ -89,17 +89,17 @@ def test_patch_asset_updates_and_persists_fields(
 
     response = authenticated_client.patch(
         f"/api/assets/{asset['id']}",
-        json={"model": "ProBook 460", "status": "Assigned"},
+        json={"model": "ProBook 460"},
     )
 
     assert response.status_code == 200
     assert response.json()["model"] == "ProBook 460"
-    assert response.json()["status"] == "Assigned"
+    assert response.json()["status"] == "Available"
     persisted_asset = authenticated_client.get(
         f"/api/assets/{asset['id']}"
     ).json()
     assert persisted_asset["model"] == "ProBook 460"
-    assert persisted_asset["status"] == "Assigned"
+    assert persisted_asset["status"] == "Available"
     assert persisted_asset["serial_number"] == "SN-1001"
 
 
