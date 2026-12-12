@@ -2,6 +2,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.database import SessionLocal
+from app.enums import UserRole
+from app.models import User
 
 pytestmark = pytest.mark.usefixtures("authenticated_client")
 
@@ -19,6 +24,16 @@ def create_ticket(
     response = client.post("/api/tickets", json=payload)
     assert response.status_code == 201
     return response.json()
+
+
+def promote_current_user_to_technician() -> None:
+    with SessionLocal() as session:
+        user = session.scalar(
+            select(User).where(User.email == "test.user@example.com")
+        )
+        assert user is not None
+        user.role = UserRole.TECHNICIAN
+        session.commit()
 
 
 def test_health_endpoint_returns_ok(client: TestClient) -> None:
@@ -49,15 +64,24 @@ def test_create_ticket_uses_default_priority_and_status(
     assert ticket["updated_at"]
 
 
-def test_create_ticket_accepts_priority(client: TestClient) -> None:
-    ticket = create_ticket(client, priority="High")
+def test_employee_cannot_set_ticket_priority(client: TestClient) -> None:
+    response = client.post(
+        "/api/tickets",
+        json={
+            "title": "Laptop cannot connect to Wi-Fi",
+            "description": "Connection drops after login.",
+            "requester": "Alex User",
+            "priority": "High",
+        },
+    )
 
-    assert ticket["priority"] == "High"
+    assert response.status_code == 403
 
 
 def test_list_tickets(client: TestClient) -> None:
     first = create_ticket(client, title="First ticket")
     second = create_ticket(client, title="Second ticket")
+    promote_current_user_to_technician()
 
     response = client.get("/api/tickets")
 
@@ -70,6 +94,7 @@ def test_list_tickets(client: TestClient) -> None:
 
 def test_get_ticket_by_id(client: TestClient) -> None:
     created = create_ticket(client)
+    promote_current_user_to_technician()
 
     response = client.get(f"/api/tickets/{created['id']}")
 
@@ -79,6 +104,7 @@ def test_get_ticket_by_id(client: TestClient) -> None:
 
 
 def test_get_nonexistent_ticket_returns_404(client: TestClient) -> None:
+    promote_current_user_to_technician()
     response = client.get("/api/tickets/999")
 
     assert response.status_code == 404
@@ -87,6 +113,7 @@ def test_get_nonexistent_ticket_returns_404(client: TestClient) -> None:
 
 def test_update_ticket_status(client: TestClient) -> None:
     created = create_ticket(client)
+    promote_current_user_to_technician()
 
     response = client.patch(
         f"/api/tickets/{created['id']}/status",
@@ -101,6 +128,7 @@ def test_update_ticket_status(client: TestClient) -> None:
 def test_update_nonexistent_ticket_status_returns_404(
     client: TestClient,
 ) -> None:
+    promote_current_user_to_technician()
     response = client.patch(
         "/api/tickets/999/status",
         json={"status": "Resolved"},
@@ -111,6 +139,7 @@ def test_update_nonexistent_ticket_status_returns_404(
 
 def test_invalid_status_is_rejected(client: TestClient) -> None:
     created = create_ticket(client)
+    promote_current_user_to_technician()
 
     response = client.patch(
         f"/api/tickets/{created['id']}/status",
@@ -122,9 +151,10 @@ def test_invalid_status_is_rejected(client: TestClient) -> None:
 
 
 def test_ticket_stats_aggregate_statuses(client: TestClient) -> None:
-    open_ticket = create_ticket(client)
+    create_ticket(client)
     in_progress_ticket = create_ticket(client)
     resolved_ticket = create_ticket(client)
+    promote_current_user_to_technician()
     client.patch(
         f"/api/tickets/{in_progress_ticket['id']}/status",
         json={"status": "In Progress"},

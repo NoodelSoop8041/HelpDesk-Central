@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
+from app.auth import get_current_technician_or_administrator
 from app.database import get_db
 from app.models import HardwareAsset
 from app.schemas import (
@@ -46,7 +46,11 @@ def _persist_asset(db: Session, asset: HardwareAsset) -> HardwareAsset:
     return asset
 
 
-@router.get("", response_model=list[HardwareAssetRead])
+@router.get(
+    "",
+    response_model=list[HardwareAssetRead],
+    dependencies=[Depends(get_current_technician_or_administrator)],
+)
 def list_assets(db: Session = Depends(get_db)) -> list[HardwareAsset]:
     return list(
         db.scalars(
@@ -64,7 +68,7 @@ def list_assets(db: Session = Depends(get_db)) -> list[HardwareAsset]:
     "",
     response_model=HardwareAssetRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_technician_or_administrator)],
 )
 def create_asset(
     payload: HardwareAssetCreate,
@@ -74,7 +78,11 @@ def create_asset(
     return _persist_asset(db, asset)
 
 
-@router.get("/{asset_id}", response_model=HardwareAssetRead)
+@router.get(
+    "/{asset_id}",
+    response_model=HardwareAssetRead,
+    dependencies=[Depends(get_current_technician_or_administrator)],
+)
 def get_asset(asset_id: int, db: Session = Depends(get_db)) -> HardwareAsset:
     asset = db.get(HardwareAsset, asset_id)
     if asset is None:
@@ -88,7 +96,7 @@ def get_asset(asset_id: int, db: Session = Depends(get_db)) -> HardwareAsset:
 @router.patch(
     "/{asset_id}",
     response_model=HardwareAssetRead,
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_technician_or_administrator)],
 )
 def update_asset(
     asset_id: int,

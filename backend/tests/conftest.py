@@ -9,7 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database import Base, engine
+from app.database import SessionLocal
+from app.enums import UserRole
 from app.main import app
+from app.models import User
+from sqlalchemy import select
 
 
 @pytest.fixture
@@ -48,3 +52,15 @@ def authenticated_client(client, monkeypatch):
     assert login.status_code == 200
     client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
     return client
+
+
+@pytest.fixture
+def technician_client(authenticated_client):
+    with SessionLocal() as session:
+        user = session.scalar(
+            select(User).where(User.email == "test.user@example.com")
+        )
+        assert user is not None
+        user.role = UserRole.TECHNICIAN
+        session.commit()
+    return authenticated_client

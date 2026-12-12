@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -6,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.enums import UserRole
 from app.models import User
 from app.schemas import TokenResponse, UserLogin, UserRead, UserRegistration
 from app.security import (
@@ -87,7 +90,7 @@ def login(
         payload.password.get_secret_value(),
         stored_password_hash,
     )
-    if user is None or not password_matches:
+    if user is None or not password_matches or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=INVALID_CREDENTIALS,
@@ -136,3 +139,33 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
+
+
+get_current_active_user = get_current_user
+
+
+def require_roles(*roles: UserRole) -> Callable[..., User]:
+    allowed_roles = frozenset(roles)
+    if not allowed_roles:
+        raise ValueError("At least one role must be allowed.")
+
+    def role_dependency(
+        current_user: User = Depends(get_current_active_user),
+    ) -> User:
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions.",
+            )
+        return current_user
+
+    return role_dependency
+
+
+get_current_employee = require_roles(UserRole.EMPLOYEE)
+get_current_technician = require_roles(UserRole.TECHNICIAN)
+get_current_administrator = require_roles(UserRole.ADMINISTRATOR)
+get_current_technician_or_administrator = require_roles(
+    UserRole.TECHNICIAN,
+    UserRole.ADMINISTRATOR,
+)

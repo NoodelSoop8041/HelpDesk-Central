@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
+from app.auth import get_current_administrator
 from app.database import get_db
 from app.enums import UserRole
 from app.models import User, UserRoleAudit
@@ -12,21 +12,13 @@ from app.schemas import AdminUserRead, UserRoleUpdate
 router = APIRouter(prefix="/api/admin/users", tags=["user administration"])
 
 
-def get_current_administrator(
-    current_user: User = Depends(get_current_user),
-) -> User:
-    if current_user.role != UserRole.ADMINISTRATOR:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator access is required.",
-        )
-    return current_user
-
-
-@router.get("", response_model=list[AdminUserRead])
+@router.get(
+    "",
+    response_model=list[AdminUserRead],
+    dependencies=[Depends(get_current_administrator)],
+)
 def list_users(
     db: Session = Depends(get_db),
-    _administrator: User = Depends(get_current_administrator),
 ) -> list[User]:
     return list(db.scalars(select(User).order_by(User.id)))
 

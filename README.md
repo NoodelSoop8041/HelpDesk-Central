@@ -179,7 +179,9 @@ Example response:
 
 Configure `JWT_SECRET_KEY` with a randomly generated value of at least 32 characters. `JWT_ALGORITHM` defaults to `HS256` (only HMAC SHA-2 algorithms are accepted), and `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` defaults to `30` and must be between 1 and 1440. If the secret is missing or invalid, login and token-authenticated dependencies return HTTP 503; ticket endpoints and other unrelated API functionality remain available.
 
-Authenticated routes can use the reusable `get_current_user` dependency. Send a token using `Authorization: Bearer <access_token>`. Ticket routes and asset listing are public; creating or editing assets requires a valid bearer token.
+Protected routes use the current active user and role loaded from the database, not role claims in the bearer token. Send a token using `Authorization: Bearer <access_token>`. Missing, invalid, or inactive credentials return HTTP 401; authenticated users without the required role receive HTTP 403.
+
+Ticket creation requires an active employee account. Employees may submit tickets at the default `Medium` priority; other priorities, ticket reads, statistics, and status changes are restricted to technicians and administrators. Employee ticket reads are temporarily denied because the current ticket model has no verified owner relationship. HELPDESK-44 must add ownership and safely handle legacy tickets before employees can access their own ticket history. Technician and administrator on-behalf ticket creation remains unavailable pending a product decision.
 
 ## Asset Inventory
 
@@ -192,7 +194,7 @@ Open <http://localhost:5173/assets> or select **Assets** in the dashboard naviga
 | `GET` | `/api/assets/{asset_id}` | Retrieve an asset |
 | `PATCH` | `/api/assets/{asset_id}` | Update the provided asset fields |
 
-Missing or blank required values and unsupported statuses return HTTP 422. Duplicate serial numbers return HTTP 409, and requests for an unknown asset ID return HTTP 404. Listing assets is public. Creating and editing assets require a valid bearer token from employee login; currently any authenticated employee can manage assets because the application does not yet define inventory-specific roles.
+Missing or blank required values and unsupported statuses return HTTP 422. Duplicate serial numbers return HTTP 409, and requests for an unknown asset ID return HTTP 404. All hardware-asset endpoints require a technician or administrator account. Employee inventory reads cannot yet be safely limited to assigned equipment because asset assignments are not implemented; employee asset access is therefore denied until an assignment relationship exists.
 
 Example requests (run from PowerShell using `curl.exe`):
 
