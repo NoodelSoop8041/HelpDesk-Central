@@ -2,9 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.database import get_db
 from app.enums import TicketStatus
-from app.models import Ticket
+from app.models import Ticket, User
 from app.schemas import TicketCreate, TicketRead, TicketStats, TicketStatusUpdate
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
@@ -26,7 +27,10 @@ def get_ticket_stats(db: Session = Depends(get_db)) -> TicketStats:
 
 
 @router.get("", response_model=list[TicketRead])
-def list_tickets(db: Session = Depends(get_db)) -> list[Ticket]:
+def list_tickets(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[Ticket]:
     return list(
         db.scalars(
             select(Ticket).order_by(Ticket.created_at.desc(), Ticket.id.desc())
@@ -35,7 +39,11 @@ def list_tickets(db: Session = Depends(get_db)) -> list[Ticket]:
 
 
 @router.post("", response_model=TicketRead, status_code=status.HTTP_201_CREATED)
-def create_ticket(payload: TicketCreate, db: Session = Depends(get_db)) -> Ticket:
+def create_ticket(
+    payload: TicketCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Ticket:
     ticket = Ticket(**payload.model_dump())
     db.add(ticket)
     db.commit()
@@ -44,7 +52,11 @@ def create_ticket(payload: TicketCreate, db: Session = Depends(get_db)) -> Ticke
 
 
 @router.get("/{ticket_id}", response_model=TicketRead)
-def get_ticket(ticket_id: int, db: Session = Depends(get_db)) -> Ticket:
+def get_ticket(
+    ticket_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Ticket:
     ticket = db.get(Ticket, ticket_id)
     if ticket is None:
         raise HTTPException(
@@ -58,6 +70,7 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db)) -> Ticket:
 def update_ticket_status(
     ticket_id: int,
     payload: TicketStatusUpdate,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Ticket:
     ticket = db.get(Ticket, ticket_id)

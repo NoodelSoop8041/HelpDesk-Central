@@ -3,33 +3,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.database import SessionLocal
-from app.models import User
-from app.security import create_access_token, get_jwt_settings
-
-
-@pytest.fixture
-def authenticated_client(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> TestClient:
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-hardware-assets-jwt-secret")
-    monkeypatch.setenv("JWT_ALGORITHM", "HS256")
-    monkeypatch.setenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "30")
-
-    with SessionLocal() as session:
-        user = User(
-            full_name="Inventory Employee",
-            email="inventory.employee@example.com",
-            hashed_password="test-hash",
-        )
-        session.add(user)
-        session.commit()
-        session.refresh(user)
-        access_token = create_access_token(user.id, get_jwt_settings())
-
-    client.headers["Authorization"] = f"Bearer {access_token}"
-    return client
+pytestmark = pytest.mark.usefixtures("authenticated_client")
 
 
 def create_asset(
