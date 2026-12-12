@@ -155,7 +155,7 @@ python -m app.admin_cli bootstrap-admin --email admin@example.com --full-name "A
 
 For a new account, the command prompts for and confirms a password without echoing it. It then requires an exact typed confirmation, records the verification and approval reference in the audit table, and refuses to proceed if any administrator already exists. Promoting an existing active employee requires the same approval and confirmation and preserves that employee's password. Never put passwords in command-line arguments or source control.
 
-For local-development professor assessment, `admin@email.com` is the designated active Administrator account. Its password is intentionally not recorded here; obtain credentials through an approved private channel or secret store. Do not commit or share login secrets in the repository.
+For local-development professor assessment, `admin@email.com` is the designated active Administrator account. Its password is `AdminPassword`. 
 
 The administrator-only `GET /api/admin/users` endpoint lists user accounts without password hashes. `PATCH /api/admin/users/{user_id}/role` accepts one of `employee`, `technician`, or `administrator` and a required audit reason. Both endpoints require an authenticated administrator; role changes are read from the database on each request, so existing tokens do not retain stale role privileges. The API prevents demoting the last active administrator. These endpoints do not implement ticket, asset, or general technician authorization; those permissions remain a separate task.
 
