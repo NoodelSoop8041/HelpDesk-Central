@@ -137,7 +137,25 @@ Example response:
 }
 ```
 
-Tables are initialized with SQLAlchemy `create_all` when the API starts. This keeps the MVP setup simple, but `create_all` does not migrate existing tables if the model schema changes; a migration approach will be needed before making incompatible schema changes.
+The backend runs versioned Alembic migrations before starting. On an existing installation, take a database backup and review the user-role preflight output before upgrading. Only `employee`, `technician`, and `administrator` are accepted; unknown or null role values stop the migration without rewriting user records. Resolve such records through an explicitly reviewed operational process, then rerun the migration. The migration adds the role constraint, an active-account flag, and role-change audit records.
+
+Run a migration manually from `backend` with the same `DATABASE_URL` used by the API:
+
+```powershell
+python -m app.migrate
+```
+
+### Administrator provisioning and role management
+
+Public registration always creates an `employee`; extra role fields are rejected. Do not grant roles by directly editing JWT claims. An operator must verify the request and approval reference through the organization's established process, then provision the initial administrator interactively from `backend`:
+
+```powershell
+python -m app.admin_cli bootstrap-admin --email admin@example.com --full-name "Approved Administrator" --verified-by operator@example.com --approval-reference CHANGE-123
+```
+
+For a new account, the command prompts for and confirms a password without echoing it. It then requires an exact typed confirmation, records the verification and approval reference in the audit table, and refuses to proceed if any administrator already exists. Promoting an existing active employee requires the same approval and confirmation and preserves that employee's password. Never put passwords in command-line arguments or source control.
+
+The administrator-only `GET /api/admin/users` endpoint lists user accounts without password hashes. `PATCH /api/admin/users/{user_id}/role` accepts one of `employee`, `technician`, or `administrator` and a required audit reason. Both endpoints require an authenticated administrator; role changes are read from the database on each request, so existing tokens do not retain stale role privileges. The API prevents demoting the last active administrator. These endpoints do not implement ticket, asset, or general technician authorization; those permissions remain a separate task.
 
 ## Employee Login API
 
@@ -228,4 +246,4 @@ AI-generated suggestions were reviewed and tested where applicable. Implementati
 - Full Google Cloud application functionality has not yet been verified.
 - Production database connectivity and frontend-to-backend integration require additional verification.
 - The current frontend token storage approach uses `sessionStorage` and is not suitable for a security-sensitive production environment without additional protections.
-- Database schema initialization uses SQLAlchemy `create_all`; a migration strategy is needed for future schema changes.
+- Database schema changes must use Alembic migrations; `create_all` is not a migration mechanism for existing installations.

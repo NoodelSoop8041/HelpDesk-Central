@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.enums import HardwareAssetStatus, TicketPriority, TicketStatus
+from app.enums import HardwareAssetStatus, TicketPriority, TicketStatus, UserRole
 
 
 def normalize_email_address(value: object) -> object:
@@ -180,8 +180,27 @@ class UserRead(BaseModel):
     id: int
     full_name: str
     email: EmailStr
-    role: str
+    role: UserRole
     created_at: datetime
+
+
+class AdminUserRead(UserRead):
+    is_active: bool
+
+
+class UserRoleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: UserRole
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        normalized_value = value.strip()
+        if not normalized_value:
+            raise ValueError("A role-change reason must not be blank.")
+        return normalized_value
 
 
 class TokenResponse(BaseModel):
