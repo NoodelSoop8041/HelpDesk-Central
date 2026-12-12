@@ -1,56 +1,49 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import Asset, User
-from app.schemas import AssetCreate, AssetRead
+from app.models import HardwareAsset
+from app.schemas import (
+    HardwareAssetCreate,
+    HardwareAssetRead,
+    HardwareAssetUpdate,
+)
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
 
-@router.get("", response_model=list[AssetRead])
-def list_assets(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[Asset]:
-    return list(
-        db.scalars(select(Asset).order_by(Asset.asset_tag, Asset.id))
+def _is_duplicate_serial_number(error: IntegrityError) -> bool:
+    original_error = error.orig
+    diagnostic = getattr(original_error, "diag", None)
+    constraint_name = getattr(diagnostic, "constraint_name", None)
+    error_message = str(original_error).lower()
+    return (
+        constraint_name == "uq_hardware_assets_serial_number"
+        or "uq_hardware_assets_serial_number" in error_message
+        or "hardware_assets.serial_number" in error_message
     )
 
 
-@router.post(
-    "",
-    response_model=AssetRead,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_asset(
-    payload: AssetCreate,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> Asset:
-    asset = Asset(**payload.model_dump())
-    db.add(asset)
+def _persist_asset(db: Session, asset: HardwareAsset) -> HardwareAsset:
     try:
+        db.add(asset)
         db.commit()
+        db.refresh(asset)
     except IntegrityError as error:
         db.rollback()
-        original_error = error.orig
-        diagnostic = getattr(original_error, "diag", None)
-        constraint_name = getattr(diagnostic, "constraint_name", None)
-        error_message = str(original_error).lower()
-        if (
-            constraint_name == "uq_hardware_assets_serial_number"
-            or "uq_hardware_assets_serial_number" in error_message
-            or "hardware_assets.serial_number" in error_message
-        ):
+        if _is_duplicate_serial_number(error):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="An asset with this serial number already exists.",
             ) from error
         raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return asset
 
 
 @router.get("", response_model=list[HardwareAssetRead])
@@ -78,10 +71,7 @@ def create_asset(
     db: Session = Depends(get_db),
 ) -> HardwareAsset:
     asset = HardwareAsset(**payload.model_dump())
-    db.add(asset)
-    commit_asset(db, asset)
-    db.refresh(asset)
-    return asset
+    return _persist_asset(db, asset)
 
 
 @router.get("/{asset_id}", response_model=HardwareAssetRead)
@@ -115,6 +105,4 @@ def update_asset(
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(asset, field, value)
 
-    commit_asset(db, asset)
-    db.refresh(asset)
-    return asset
+    return _persist_asset(db, asset)
