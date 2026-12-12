@@ -8,9 +8,10 @@ from pydantic import (
     Field,
     SecretStr,
     field_validator,
+    model_validator,
 )
 
-from app.enums import AssetStatus, TicketPriority, TicketStatus
+from app.enums import HardwareAssetStatus, TicketPriority, TicketStatus
 
 
 def normalize_email_address(value: object) -> object:
@@ -71,62 +72,63 @@ class TicketStats(BaseModel):
     resolved_tickets: int
 
 
-class AssetCreate(BaseModel):
+class HardwareAssetCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    asset_tag: str = Field(min_length=1, max_length=100)
-    name: str = Field(min_length=1, max_length=200)
-    category: str | None = Field(default=None, max_length=100)
-    manufacturer: str | None = Field(default=None, max_length=200)
-    model: str | None = Field(default=None, max_length=200)
-    serial_number: str | None = Field(default=None, max_length=200)
-    status: AssetStatus = AssetStatus.AVAILABLE
-    assigned_employee: str | None = Field(default=None, max_length=200)
+    device_type: str = Field(min_length=1, max_length=100)
+    manufacturer: str = Field(min_length=1, max_length=200)
+    model: str = Field(min_length=1, max_length=200)
+    serial_number: str = Field(min_length=1, max_length=200)
+    status: HardwareAssetStatus = HardwareAssetStatus.AVAILABLE
 
-    @field_validator("asset_tag")
+    @field_validator("device_type", "manufacturer", "model", "serial_number")
     @classmethod
-    def normalize_asset_tag(cls, value: str) -> str:
-        value = value.strip().upper()
-        if not value:
-            raise ValueError("Asset tag must not be blank.")
-        return value
+    def normalize_required_text(cls, value: str) -> str:
+        normalized_value = value.strip()
+        if not normalized_value:
+            raise ValueError("This field must not be blank.")
+        return normalized_value
 
-    @field_validator("name")
-    @classmethod
-    def normalize_asset_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Asset name must not be blank.")
-        return value
 
-    @field_validator(
-        "category",
-        "manufacturer",
-        "model",
-        "serial_number",
-        "assigned_employee",
-    )
+class HardwareAssetUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    device_type: str | None = Field(default=None, min_length=1, max_length=100)
+    manufacturer: str | None = Field(default=None, min_length=1, max_length=200)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    serial_number: str | None = Field(default=None, min_length=1, max_length=200)
+    status: HardwareAssetStatus | None = None
+
+    @field_validator("device_type", "manufacturer", "model", "serial_number")
     @classmethod
-    def normalize_optional_text(cls, value: str | None) -> str | None:
+    def normalize_required_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
         normalized_value = value.strip()
-        return normalized_value or None
+        if not normalized_value:
+            raise ValueError("This field must not be blank.")
+        return normalized_value
+
+    @model_validator(mode="after")
+    def validate_update(self) -> "HardwareAssetUpdate":
+        if not self.model_fields_set:
+            raise ValueError("At least one asset field must be provided.")
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Asset fields must not be null.")
+        return self
 
 
-class AssetRead(BaseModel):
+class HardwareAssetRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    asset_tag: str
-    name: str
-    category: str | None
-    manufacturer: str | None
-    model: str | None
-    serial_number: str | None
-    status: AssetStatus
-    assigned_employee: str | None
+    device_type: str
+    manufacturer: str
+    model: str
+    serial_number: str
+    status: HardwareAssetStatus
     created_at: datetime
+    updated_at: datetime
 
 
 class UserRegistration(BaseModel):
