@@ -392,6 +392,7 @@ def protected_requests() -> list[tuple[str, str, dict[str, Any] | None]]:
         ("POST", "/api/assets/1/assignments/1/return", None),
         ("GET", "/api/assets/1/assignments", None),
         ("GET", "/api/admin/users", None),
+        ("GET", "/api/admin/dashboard/stats", None),
         (
             "PATCH",
             "/api/admin/users/1/role",

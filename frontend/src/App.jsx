@@ -11,6 +11,7 @@ import {
   isAuthenticated,
   updateTicketStatus,
 } from "./api.js";
+import AdminDashboardPage from "./AdminDashboardPage.jsx";
 import AssetsPage from "./AssetsPage.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ProfileMenu from "./ProfileMenu.jsx";
@@ -153,6 +154,12 @@ function DashboardPage({
             <span className="nav-icon dashboard-icon" aria-hidden="true" />
             Dashboard
           </a>
+          {currentUserRole === "administrator" && (
+            <a className="nav-link" href="/admin/dashboard">
+              <span className="nav-icon dashboard-icon" aria-hidden="true" />
+              Admin dashboard
+            </a>
+          )}
           <a className="nav-link" href="#recent-tickets">
             <span className="nav-icon ticket-icon" aria-hidden="true" />
             Tickets
@@ -751,6 +758,9 @@ function App() {
   if (path === "/technician" && !userIsAuthenticated) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
+  if (path === "/admin/dashboard" && !userIsAuthenticated) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
   if (path === "/admin/users" && !userIsAuthenticated) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
@@ -800,6 +810,23 @@ function App() {
             user?.id === updatedUser.id ? updatedUser : user,
           )
         }
+      />
+    );
+  }
+  if (path === "/admin/dashboard") {
+    if (currentUser?.role !== "administrator") {
+      return (
+        <AccessDeniedPage
+          onBack={() => navigate("/", true)}
+          title="Administrator access required"
+          description="Dashboard statistics are available to administrators only."
+        />
+      );
+    }
+    return (
+      <AdminDashboardPage
+        isUserAuthenticated={userIsAuthenticated}
+        onLogout={handleLogout}
       />
     );
   }

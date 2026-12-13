@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -11,6 +11,7 @@ from app.database import get_db
 from app.enums import TicketPriority, TicketStatus, UserRole
 from app.models import Ticket, User
 from app.schemas import TicketCreate, TicketRead, TicketStats, TicketStatusUpdate
+from app.statistics import get_ticket_status_counts
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 technician_router = APIRouter(
@@ -61,10 +62,7 @@ def _get_ticket_record(
     dependencies=[Depends(get_current_technician_or_administrator)],
 )
 def get_ticket_stats(db: Session = Depends(get_db)) -> TicketStats:
-    grouped_counts = db.execute(
-        select(Ticket.status, func.count(Ticket.id)).group_by(Ticket.status)
-    ).all()
-    counts = {ticket_status: count for ticket_status, count in grouped_counts}
+    counts = get_ticket_status_counts(db)
 
     return TicketStats(
         total_tickets=sum(counts.values()),

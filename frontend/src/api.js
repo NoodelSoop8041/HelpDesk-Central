@@ -265,6 +265,33 @@ export async function getTicketStats() {
   return stats;
 }
 
+export async function getAdminDashboardStats() {
+  const stats = await request("/api/admin/dashboard/stats");
+  const countFields = [
+    "total_tickets",
+    "open_tickets",
+    "in_progress_tickets",
+    "resolved_tickets",
+    "total_hardware_assets",
+    "available_assets",
+    "assigned_assets",
+    "retired_assets",
+  ];
+
+  if (
+    !stats ||
+    typeof stats !== "object" ||
+    Array.isArray(stats) ||
+    countFields.some(
+      (field) => !Number.isSafeInteger(stats[field]) || stats[field] < 0,
+    )
+  ) {
+    throw new Error("The API returned unexpected administrator dashboard statistics.");
+  }
+
+  return stats;
+}
+
 export async function getDashboardData() {
   const [tickets, stats] = await Promise.all([getTickets(), getTicketStats()]);
   return { tickets, stats };

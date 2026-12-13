@@ -47,6 +47,7 @@ Enforce permissions and row scoping in backend routes and SQL queries. Frontend 
 | `POST /api/tickets` | Yes; server assigns ownership | On-behalf flow TBD | On-behalf flow TBD |
 | Ticket assignment, status, and priority operations | Forbidden | Allowed with target/transition checks | Allowed |
 | `GET /api/tickets/stats` | Personal-only counts if offered | Operational counts | Administrative counts |
+| `GET /api/admin/dashboard/stats` | Forbidden | Forbidden | Aggregate ticket and hardware-asset counts |
 | `GET /api/assets`, `GET /api/assets/{id}` | Assigned equipment only | Full inventory | Full inventory |
 | `POST /api/assets`, `PATCH /api/assets/{id}` | Forbidden | Allowed | Allowed |
 | Equipment assignment operations | Forbidden | Allowed | Allowed |
