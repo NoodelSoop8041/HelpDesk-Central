@@ -367,6 +367,12 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
             {isEmployee ? "My equipment" : "Assets"}
           </a>
           {userRole === "administrator" && (
+            <a className="nav-link" href="/admin/dashboard">
+              <span className="nav-icon dashboard-icon" aria-hidden="true" />
+              Admin dashboard
+            </a>
+          )}
+          {userRole === "administrator" && (
             <a className="nav-link" href="/admin/users">
               <span className="nav-icon user-management-icon" aria-hidden="true" />
               User management

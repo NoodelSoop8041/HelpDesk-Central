@@ -72,6 +72,17 @@ class TicketStats(BaseModel):
     resolved_tickets: int
 
 
+class AdminDashboardStats(BaseModel):
+    total_tickets: int
+    open_tickets: int
+    in_progress_tickets: int
+    resolved_tickets: int
+    total_hardware_assets: int
+    available_assets: int
+    assigned_assets: int
+    retired_assets: int
+
+
 class HardwareAssetCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

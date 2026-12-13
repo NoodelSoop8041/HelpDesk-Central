@@ -196,6 +196,8 @@ The administrator-only `GET /api/admin/users` endpoint lists user accounts witho
 
 Administrators can use the `/admin/users` page to review account roles and active status and submit role changes. The interface requires a reason and a separate confirmation before sending a change to the API.
 
+The administrator-only `GET /api/admin/dashboard/stats` endpoint returns aggregate ticket counts (`total_tickets`, `open_tickets`, `in_progress_tickets`, and `resolved_tickets`) and hardware inventory counts (`total_hardware_assets`, `available_assets`, `assigned_assets`, and `retired_assets`). It does not return individual ticket, asset, or user records. Administrators can view these totals at `/admin/dashboard`.
+
 ## Employee Login API
 
 `POST /api/auth/login` accepts a normalized email address and password. Valid credentials return a signed JWT access token; invalid email or password returns the same HTTP 401 response. The token includes the user ID as `sub`, plus `iat` and `exp` claims. The default lifetime is 30 minutes.

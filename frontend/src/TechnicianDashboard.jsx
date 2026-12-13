@@ -141,6 +141,12 @@ function TechnicianDashboard({ isUserAuthenticated, onLogout, userRole }) {
             <span className="nav-icon ticket-icon" aria-hidden="true" />
             Technician tickets
           </a>
+          {userRole === "administrator" && (
+            <a className="nav-link" href="/admin/dashboard">
+              <span className="nav-icon dashboard-icon" aria-hidden="true" />
+              Admin dashboard
+            </a>
+          )}
           <a className="nav-link" href="/assets">
             <span className="nav-icon asset-icon" aria-hidden="true" />
             Assets
