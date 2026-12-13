@@ -122,6 +122,10 @@ When running Pytest directly from `backend`, the standard API/model tests use an
 
 Pytest and Vitest print their individual passed/failed counts. The runner's final summary reports each suite as `PASSED`, `FAILED`, or `NOT RUN`; any failed suite returns a nonzero process exit code. A skipped test is not a pass—review its reason, especially when running Pytest directly rather than through the unified runner.
 
+### GitHub Actions
+
+The `CI` workflow runs `python scripts/run_tests.py` on pushes to `main` and pull requests targeting `main`. It uses the same isolated PostgreSQL test database and Docker-built backend/frontend dependencies as the local unified command. Workflow logs and suite results are available from the repository's Actions tab.
+
 ## Ticket API
 
 The API is available at `http://localhost:8000`; interactive Swagger documentation is available at <http://localhost:8000/docs>.
