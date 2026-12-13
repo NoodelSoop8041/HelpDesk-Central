@@ -75,21 +75,52 @@ uvicorn app.main:app --reload
 
 Replace the URL placeholders with the values for your local PostgreSQL instance. The API fails at startup if `DATABASE_URL` is unset.
 
-## Backend Tests
+## Automated Tests
 
-The backend tests use an isolated in-memory SQLite database and do not require the PostgreSQL service. Run them from the repository root:
+### Prerequisites and test environment
 
-```sh
-docker compose run --build --rm --no-deps backend pytest
+- Docker Desktop or Docker Engine with the Docker Compose v2 plugin.
+- Python 3.9 or newer to launch the test runner.
+- Internet access the first time Docker needs to download the project or PostgreSQL images.
+
+Host-installed Pytest and Node.js are not required. The test runner builds and runs the existing backend and frontend containers. It creates a unique Compose project with a disposable PostgreSQL 16 test database backed by container `tmpfs`; it does not use the development `postgres_data` volume or require the application `.env` file. PostgreSQL migration and concurrency tests run against that database and create temporary schemas that the tests drop during cleanup.
+
+Run commands from the repository root.
+
+### Unified test command
+
+Windows PowerShell:
+
+```powershell
+py scripts\run_tests.py
 ```
 
-## Frontend Tests
-
-Run the frontend login, registration, and asset inventory tests in the frontend container:
+macOS, Linux, or Windows with `python` on `PATH`:
 
 ```sh
-docker compose run --build --rm --no-deps frontend npm test
+python scripts/run_tests.py
 ```
+
+The runner executes backend Pytest (including PostgreSQL integration tests) and frontend Vitest, prints each suite's results and a final summary, and returns a nonzero exit code if either suite or test-project cleanup fails. Both suites are attempted even if the first fails.
+
+### Run one suite
+
+```powershell
+py scripts\run_tests.py --backend-only
+py scripts\run_tests.py --frontend-only
+```
+
+Use `python scripts/run_tests.py --backend-only` or `python scripts/run_tests.py --frontend-only` on systems where the launcher is `python`.
+
+### Database testing requirements
+
+The unified and backend-only commands start their own PostgreSQL container; no external database URL is needed. The container has no persistent test-data volume and is removed by the runner after execution. Do not point PostgreSQL integration tests at a development or production database.
+
+When running Pytest directly from `backend`, the standard API/model tests use an in-memory SQLite database. PostgreSQL migration and concurrency tests require `HELPDESK_TEST_POSTGRES_URL` to be set **before Pytest starts** to a dedicated disposable PostgreSQL database whose user can create and drop schemas. Without it, those marked tests are skipped; Pytest reports the skipped cases and reasons with `-rs`.
+
+### Interpreting results
+
+Pytest and Vitest print their individual passed/failed counts. The runner's final summary reports each suite as `PASSED`, `FAILED`, or `NOT RUN`; any failed suite returns a nonzero process exit code. A skipped test is not a pass—review its reason, especially when running Pytest directly rather than through the unified runner.
 
 ## Ticket API
 

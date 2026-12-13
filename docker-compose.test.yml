@@ -1,0 +1,32 @@
+services:
+  test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: helpdesk_test
+      POSTGRES_USER: helpdesk_test
+      POSTGRES_PASSWORD: helpdesk_test_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helpdesk_test -d helpdesk_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+      start_period: 3s
+
+  test-backend:
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: sqlite://
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      HELPDESK_TEST_POSTGRES_URL: postgresql+psycopg://helpdesk_test:helpdesk_test_only@test-db:5432/helpdesk_test
+    volumes:
+      - ./backend:/app
+    depends_on:
+      test-db:
+        condition: service_healthy
+
+  test-frontend:
+    build:
+      context: ./frontend
