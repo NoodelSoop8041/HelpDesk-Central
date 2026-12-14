@@ -1,0 +1,22 @@
+steps: 
+  # Build the backend Docker image 
+  - name: 'gcr.io/cloud-builders/docker' 
+    args: ['build', '-t', 'gcr.io/$tactical-runway-515604-i6/app-backend', './backend'] 
+  
+  # Push the image to Container Registry 
+  - name: 'gcr.io/cloud-builders/docker' 
+    args: ['push', 'gcr.io/$tactical-runway-515604-i6/app-backend'] 
+  
+  # Deploy to Cloud Run 
+  - name: 'gcr.io/cloud-builders/gcloud' 
+    args: [ 
+    'run', 'deploy', 'app-backend', 
+    '--image', 'gcr.io/$tactical-runway-515604-i6/app-backend', 
+    '--platform', 'managed', 
+    '--region', 'us-central1', 
+    '--allow-unauthenticated', 
+    '--port', '8080' 
+ ] 
+
+options: 
+  logging: CLOUD_LOGGING_ONLY
