@@ -356,6 +356,12 @@ function AssetsPage({ isUserAuthenticated, onLogout, userRole = null }) {
             <span className="nav-icon dashboard-icon" aria-hidden="true" />
             Dashboard
           </a>
+          {userRole === "employee" && (
+            <a className="nav-link" href="/my-tickets">
+              <span className="nav-icon ticket-icon" aria-hidden="true" />
+              My tickets
+            </a>
+          )}
           {["technician", "administrator"].includes(userRole) && (
             <a className="nav-link" href="/technician">
               <span className="nav-icon ticket-icon" aria-hidden="true" />

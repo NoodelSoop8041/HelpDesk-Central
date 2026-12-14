@@ -192,7 +192,7 @@ For a new account, the command prompts for and confirms a password without echoi
 
 For local-development professor assessment, `admin@email.com` is the designated active Administrator account. Its password is `AdminPassword`. 
 
-The administrator-only `GET /api/admin/users` endpoint lists user accounts without password hashes. `PATCH /api/admin/users/{user_id}/role` accepts one of `employee`, `technician`, or `administrator` and a required audit reason. Both endpoints require an authenticated administrator; role changes are read from the database on each request, so existing tokens do not retain stale role privileges. The API prevents demoting the last active administrator. These endpoints do not implement ticket, asset, or general technician authorization; those permissions remain a separate task.
+The administrator-only `GET /api/admin/users` endpoint lists user accounts without password hashes. `PATCH /api/admin/users/{user_id}/role` accepts one of `employee`, `technician`, or `administrator` and a required audit reason. Both endpoints require an authenticated administrator; role changes are read from the database on each request, so existing tokens do not retain stale role privileges. The API prevents demoting the last active administrator. These are user-management endpoints; ticket and asset authorization is enforced by the corresponding API routers. Employees can read only their own submitted tickets and current equipment assignments, while technicians and administrators retain staff access to ticket operations and asset inventory/assignment management.
 
 Administrators can use the `/admin/users` page to review account roles and active status and submit role changes. The interface requires a reason and a separate confirmation before sending a change to the API.
 
@@ -222,11 +222,11 @@ Configure `JWT_SECRET_KEY` with a randomly generated value of at least 32 charac
 
 Protected routes use the current active user and role loaded from the database, not role claims in the bearer token. Send a token using `Authorization: Bearer <access_token>`. Missing, invalid, or inactive credentials return HTTP 401; authenticated users without the required role receive HTTP 403.
 
-Ticket creation requires an active employee account. Employees may submit tickets at the default `Medium` priority; other priorities, ticket reads, statistics, and status changes are restricted to technicians and administrators. Employee ticket reads are temporarily denied because the current ticket model has no verified owner relationship. HELPDESK-44 must add ownership and safely handle legacy tickets before employees can access their own ticket history. Technician and administrator on-behalf ticket creation remains unavailable pending a product decision.
+Ticket creation requires an active employee account. Employees may submit tickets at the default `Medium` priority and can list and read only tickets whose `submitted_by_user_id` matches their authenticated account through `GET /api/tickets` and `GET /api/tickets/{ticket_id}`. Employee list results are ordered newest first (creation time, then ID) and are not paginated. Requests for another employee's ticket return HTTP 404. Legacy tickets without a verified submitter remain unowned and are intentionally excluded from employee results. Technicians and administrators retain all-ticket access; ticket statistics and status changes remain staff-only. Technician and administrator on-behalf ticket creation remains unavailable pending a product decision.
 
 ## Asset Inventory
 
-Open <http://localhost:5173/assets> or select **Assets** in the dashboard navigation to view and register IT equipment. Each hardware asset has a device type, manufacturer, model, unique serial number, status, and creation/update timestamps. The first four fields are required. The default status is `Available`; accepted statuses are `Available`, `Assigned`, and `Retired`. Assignment workflows are not implemented.
+Open <http://localhost:5173/assets> or select **Assets** in the dashboard navigation to view and register IT equipment. Each hardware asset has a device type, manufacturer, model, unique serial number, status, and creation/update timestamps. The first four fields are required. The default status is `Available`; accepted statuses are `Available`, `Assigned`, and `Retired`. Staff can assign, reassign, and return equipment; employees can view only their current assignments through `GET /api/assets/my`. Employees cannot view the full inventory or assignment history.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
@@ -234,8 +234,14 @@ Open <http://localhost:5173/assets> or select **Assets** in the dashboard naviga
 | `POST` | `/api/assets` | Create an asset |
 | `GET` | `/api/assets/{asset_id}` | Retrieve an asset |
 | `PATCH` | `/api/assets/{asset_id}` | Update the provided asset fields |
+| `GET` | `/api/assets/my` | List the authenticated employee's current assignments |
+| `GET` | `/api/assets/eligible-employees` | List eligible employee recipients for staff |
+| `POST` | `/api/assets/{asset_id}/assignments` | Assign an available asset to an employee |
+| `POST` | `/api/assets/{asset_id}/assignments/{assignment_id}/reassign` | Reassign equipment and retain assignment history |
+| `POST` | `/api/assets/{asset_id}/assignments/{assignment_id}/return` | Return an assigned asset |
+| `GET` | `/api/assets/{asset_id}/assignments` | Retrieve assignment history for staff |
 
-Missing or blank required values and unsupported statuses return HTTP 422. Duplicate serial numbers return HTTP 409, and requests for an unknown asset ID return HTTP 404. All hardware-asset endpoints require a technician or administrator account. Employee inventory reads cannot yet be safely limited to assigned equipment because asset assignments are not implemented; employee asset access is therefore denied until an assignment relationship exists.
+Missing or blank required values and unsupported statuses return HTTP 422. Duplicate serial numbers return HTTP 409, and requests for an unknown asset ID return HTTP 404. Full inventory reads, asset creation/update, eligible-recipient lookup, and assignment management/history require a technician or administrator account. `GET /api/assets/my` is employee-only and returns only current assignments for the authenticated employee.
 
 Example requests (run from PowerShell using `curl.exe`):
 
@@ -249,7 +255,7 @@ The `hardware_assets` table is created by the existing SQLAlchemy `create_all` s
 
 ## Frontend Login
 
-Open <http://localhost:5173/login> to log in with an employee account. A successful login returns to the dashboard. Use the profile menu to log out; the current session is also cleared when the API rejects the token or its reported expiration time is reached.
+Open <http://localhost:5173/login> to log in with an employee account. The employee dashboard lists the account's submitted tickets, and the **My tickets** navigation entry opens the dedicated `/my-tickets` route. Use the profile menu to log out; the current session is also cleared when the API rejects the token or its reported expiration time is reached.
 
 The frontend keeps the bearer token in tab-scoped `sessionStorage` because the backend currently issues tokens in JSON and does not provide secure HttpOnly cookies. JavaScript running on the page can read this token, so `sessionStorage` does not protect it from cross-site scripting (XSS). For production, prefer a backend-managed `Secure`, `HttpOnly`, appropriately `SameSite` cookie and add the corresponding CSRF protections.
 

@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 
 import {
   AUTH_SESSION_INVALID_EVENT,
+  ApiError,
   clearAccessToken,
   createTicket,
   getCurrentUser,
+  getTicket,
   getAccessToken,
   getAccessTokenExpiration,
   getDashboardData,
   isAuthenticated,
+  getTickets,
   updateTicketStatus,
 } from "./api.js";
 import AdminDashboardPage from "./AdminDashboardPage.jsx";
@@ -44,10 +47,21 @@ function statusClass(status) {
   return status.toLowerCase().replace(/\s+/g, "-");
 }
 
+function ticketDetailErrorMessage(error) {
+  if (error instanceof ApiError && error.status === 401) {
+    return "Your session has expired. Log in again to continue.";
+  }
+  if (error instanceof ApiError && error.status === 404) {
+    return "This ticket could not be found or is no longer available to your account.";
+  }
+  return error.message || "Unable to load ticket details.";
+}
+
 function DashboardPage({
   isUserAuthenticated,
   onLogout,
   currentUserRole,
+  currentPath,
 }) {
   const [tickets, setTickets] = useState(null);
   const [stats, setStats] = useState(null);
@@ -60,11 +74,21 @@ function DashboardPage({
   const [actionError, setActionError] = useState("");
   const [actionNotice, setActionNotice] = useState("");
   const [updatingTicketId, setUpdatingTicketId] = useState(null);
+  const [selectedTicket, setSelectedTicket] = useState(null);
+  const [isDetailLoading, setIsDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const isEmployee = currentUserRole === "employee";
+  const isEmployeeTicketsPage = currentPath === "/my-tickets";
 
   const refreshDashboard = useCallback(async () => {
     setIsLoading(true);
     setLoadError("");
     try {
+      if (currentUserRole === "employee") {
+        setTickets(await getTickets());
+        setStats(null);
+        return true;
+      }
       const dashboard = await getDashboardData();
       setTickets(dashboard.tickets);
       setStats(dashboard.stats);
@@ -77,7 +101,7 @@ function DashboardPage({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [currentUserRole]);
 
   useEffect(() => {
     refreshDashboard();
@@ -137,8 +161,35 @@ function DashboardPage({
     }
   }
 
+  async function handleViewTicket(ticketId) {
+    setSelectedTicket(null);
+    setDetailError("");
+    setIsDetailLoading(true);
+    try {
+      setSelectedTicket(await getTicket(ticketId));
+    } catch (error) {
+      setDetailError(ticketDetailErrorMessage(error));
+    } finally {
+      setIsDetailLoading(false);
+    }
+  }
+
   const dashboardReady = !isLoading && !loadError && tickets !== null && stats;
-  const navTicketCount = stats ? stats.total_tickets : isLoading ? "…" : "—";
+  const employeeDashboardReady =
+    !isLoading && !loadError && tickets !== null;
+  const navTicketCount = isEmployee
+    ? tickets
+      ? tickets.length
+      : isLoading
+        ? "…"
+        : "—"
+    : stats
+      ? stats.total_tickets
+      : isLoading
+        ? "…"
+        : "—";
+  const pageReady = isEmployee ? employeeDashboardReady : dashboardReady;
+  const visibleTickets = isEmployee ? tickets ?? [] : (tickets ?? []).slice(0, 5);
 
   return (
     <div className="app-shell">
@@ -160,9 +211,13 @@ function DashboardPage({
               Admin dashboard
             </a>
           )}
-          <a className="nav-link" href="#recent-tickets">
+          <a
+            className={`nav-link ${isEmployeeTicketsPage ? "active" : ""}`}
+            href={isEmployee ? "/my-tickets" : "#recent-tickets"}
+            aria-current={isEmployeeTicketsPage ? "page" : undefined}
+          >
             <span className="nav-icon ticket-icon" aria-hidden="true" />
-            Tickets
+            {isEmployee ? "My tickets" : "Tickets"}
             <span className="nav-count">{navTicketCount}</span>
           </a>
           {["technician", "administrator"].includes(currentUserRole) && (
@@ -202,9 +257,13 @@ function DashboardPage({
           <section className="page-heading" aria-labelledby="page-title">
             <div>
               <p className="eyebrow">OVERVIEW</p>
-              <h1 id="page-title">Dashboard</h1>
+              <h1 id="page-title">
+                {isEmployee ? "My submitted tickets" : "Dashboard"}
+              </h1>
               <p className="page-description">
-                A quick look at your support desk and IT inventory.
+                {isEmployee
+                  ? "Review your submitted support requests and track their progress."
+                  : "A quick look at your support desk and IT inventory."}
               </p>
             </div>
             <span className="data-notice">
@@ -213,8 +272,18 @@ function DashboardPage({
                 ? "Loading ticket data"
                 : loadError
                   ? "Ticket data unavailable"
-                  : `${stats.total_tickets} tickets tracked`}
+                  : isEmployee
+                    ? `${tickets.length} tickets submitted`
+                    : `${stats.total_tickets} tickets tracked`}
             </span>
+            <button
+              className="button-secondary"
+              type="button"
+              onClick={refreshDashboard}
+              disabled={isLoading}
+            >
+              Refresh tickets
+            </button>
             <a className="button-primary heading-button" href="#create-ticket">
               New ticket
             </a>
@@ -254,48 +323,50 @@ function DashboardPage({
             </div>
           )}
 
-          {dashboardReady && (
+          {pageReady && (
             <>
-              <section className="stats-grid" aria-label="Ticket statistics">
-                {[
-                  {
-                    label: "Total tickets",
-                    value: stats.total_tickets,
-                    detail: "All support requests",
-                    tone: "purple",
-                  },
-                  {
-                    label: "Open tickets",
-                    value: stats.open_tickets,
-                    detail: "Waiting for support",
-                    tone: "blue",
-                  },
-                  {
-                    label: "In progress",
-                    value: stats.in_progress_tickets,
-                    detail: "Being worked on",
-                    tone: "amber",
-                  },
-                  {
-                    label: "Resolved",
-                    value: stats.resolved_tickets,
-                    detail: "Completed tickets",
-                    tone: "green",
-                  },
-                ].map((stat) => (
-                  <article className="stat-card" key={stat.label}>
-                    <div className="stat-card-heading">
-                      <span>{stat.label}</span>
-                      <span
-                        className={`stat-icon ${stat.tone}`}
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <p className="stat-value">{stat.value}</p>
-                    <p className="stat-detail">{stat.detail}</p>
-                  </article>
-                ))}
-              </section>
+              {!isEmployee && (
+                <section className="stats-grid" aria-label="Ticket statistics">
+                  {[
+                    {
+                      label: "Total tickets",
+                      value: stats.total_tickets,
+                      detail: "All support requests",
+                      tone: "purple",
+                    },
+                    {
+                      label: "Open tickets",
+                      value: stats.open_tickets,
+                      detail: "Waiting for support",
+                      tone: "blue",
+                    },
+                    {
+                      label: "In progress",
+                      value: stats.in_progress_tickets,
+                      detail: "Being worked on",
+                      tone: "amber",
+                    },
+                    {
+                      label: "Resolved",
+                      value: stats.resolved_tickets,
+                      detail: "Completed tickets",
+                      tone: "green",
+                    },
+                  ].map((stat) => (
+                    <article className="stat-card" key={stat.label}>
+                      <div className="stat-card-heading">
+                        <span>{stat.label}</span>
+                        <span
+                          className={`stat-icon ${stat.tone}`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <p className="stat-value">{stat.value}</p>
+                      <p className="stat-detail">{stat.detail}</p>
+                    </article>
+                  ))}
+                </section>
+              )}
 
               <div className="dashboard-grid">
                 <section
@@ -305,10 +376,18 @@ function DashboardPage({
                 >
                   <div className="panel-heading">
                     <div>
-                      <h2 id="recent-title">Recent tickets</h2>
-                      <p>Your latest support requests</p>
+                      <h2 id="recent-title">
+                        {isEmployee ? "My submitted tickets" : "Recent tickets"}
+                      </h2>
+                      <p>
+                        {isEmployee
+                          ? "Your tickets are ordered by most recently submitted."
+                          : "Your latest support requests"}
+                      </p>
                     </div>
-                    <span className="panel-count">{stats.total_tickets} total</span>
+                    <span className="panel-count">
+                      {isEmployee ? tickets.length : `${stats.total_tickets} total`}
+                    </span>
                   </div>
 
                   {tickets.length === 0 ? (
@@ -318,7 +397,11 @@ function DashboardPage({
                         aria-hidden="true"
                       />
                       <h3>No tickets yet</h3>
-                      <p>Create a ticket to see it in this list.</p>
+                      <p>
+                        {isEmployee
+                          ? "Submit a support request and it will appear here."
+                          : "Create a ticket to see it in this list."}
+                      </p>
                     </div>
                   ) : (
                     <div className="ticket-table-scroll">
@@ -333,10 +416,11 @@ function DashboardPage({
                             <th scope="col">Priority</th>
                             <th scope="col">Created</th>
                             <th scope="col">Status</th>
+                            {isEmployee && <th scope="col">Details</th>}
                           </tr>
                         </thead>
                         <tbody>
-                          {tickets.slice(0, 5).map((ticket) => (
+                          {visibleTickets.map((ticket) => (
                             <tr key={ticket.id}>
                               <td className="ticket-title-cell">
                                 <strong>#{ticket.id} · {ticket.title}</strong>
@@ -354,40 +438,121 @@ function DashboardPage({
                                 {formatDate(ticket.created_at)}
                               </td>
                               <td>
-                                <label
-                                  className="visually-hidden"
-                                  htmlFor={`ticket-status-${ticket.id}`}
-                                >
-                                  Status for ticket {ticket.id}: {ticket.title}
-                                </label>
-                                <select
-                                  id={`ticket-status-${ticket.id}`}
-                                  className={`status-select status-${statusClass(ticket.status)}`}
-                                  value={ticket.status}
-                                  disabled={updatingTicketId !== null}
-                                  onChange={(event) =>
-                                    handleStatusChange(
-                                      ticket.id,
-                                      event.target.value,
-                                    )
-                                  }
-                                >
-                                  {statuses.map((status) => (
-                                    <option key={status} value={status}>
-                                      {status}
-                                    </option>
-                                  ))}
-                                </select>
+                                {isEmployee ? (
+                                  <span
+                                    className={`ticket-status-badge status-${statusClass(ticket.status)}`}
+                                  >
+                                    {ticket.status}
+                                  </span>
+                                ) : (
+                                  <>
+                                    <label
+                                      className="visually-hidden"
+                                      htmlFor={`ticket-status-${ticket.id}`}
+                                    >
+                                      Status for ticket {ticket.id}: {ticket.title}
+                                    </label>
+                                    <select
+                                      id={`ticket-status-${ticket.id}`}
+                                      className={`status-select status-${statusClass(ticket.status)}`}
+                                      value={ticket.status}
+                                      disabled={updatingTicketId !== null}
+                                      onChange={(event) =>
+                                        handleStatusChange(
+                                          ticket.id,
+                                          event.target.value,
+                                        )
+                                      }
+                                    >
+                                      {statuses.map((status) => (
+                                        <option key={status} value={status}>
+                                          {status}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </>
+                                )}
                               </td>
+                              {isEmployee && (
+                                <td>
+                                  <button
+                                    className="button-secondary technician-detail-button"
+                                    type="button"
+                                    onClick={() => handleViewTicket(ticket.id)}
+                                    aria-label={`View details for ticket #${ticket.id}`}
+                                  >
+                                    View details
+                                  </button>
+                                </td>
+                              )}
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   )}
+                  {isDetailLoading && (
+                    <div className="data-state panel" role="status" aria-live="polite">
+                      <span className="loading-spinner" aria-hidden="true" />
+                      Loading ticket details…
+                    </div>
+                  )}
+                  {detailError && (
+                    <p className="inline-message error-message" role="alert">
+                      {detailError}
+                    </p>
+                  )}
+                  {selectedTicket && (
+                    <section
+                      className="panel technician-detail-panel"
+                      aria-labelledby="employee-ticket-detail-title"
+                    >
+                      <div className="panel-heading">
+                        <div>
+                          <h2 id="employee-ticket-detail-title">
+                            Ticket #{selectedTicket.id} details
+                          </h2>
+                          <p>{selectedTicket.title}</p>
+                        </div>
+                        <button
+                          className="button-secondary"
+                          type="button"
+                          onClick={() => setSelectedTicket(null)}
+                        >
+                          Close details
+                        </button>
+                      </div>
+                      <dl className="technician-detail-grid">
+                        <div>
+                          <dt>Requester</dt>
+                          <dd>{selectedTicket.requester}</dd>
+                        </div>
+                        <div>
+                          <dt>Priority</dt>
+                          <dd>{selectedTicket.priority}</dd>
+                        </div>
+                        <div>
+                          <dt>Status</dt>
+                          <dd>{selectedTicket.status}</dd>
+                        </div>
+                        <div>
+                          <dt>Submitted</dt>
+                          <dd>{formatDate(selectedTicket.created_at)}</dd>
+                        </div>
+                        <div>
+                          <dt>Last updated</dt>
+                          <dd>{formatDate(selectedTicket.updated_at)}</dd>
+                        </div>
+                        <div className="technician-detail-description">
+                          <dt>Description</dt>
+                          <dd>{selectedTicket.description}</dd>
+                        </div>
+                      </dl>
+                    </section>
+                  )}
                 </section>
 
-                <section
+                {!isEmployee && <section
                   className="panel status-panel"
                   aria-labelledby="status-title"
                 >
@@ -430,7 +595,7 @@ function DashboardPage({
                       </div>
                     ))}
                   </div>
-                </section>
+                </section>}
 
                 <section
                   className="panel asset-panel"
@@ -758,6 +923,9 @@ function App() {
   if (path === "/technician" && !userIsAuthenticated) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
+  if (path === "/my-tickets" && !userIsAuthenticated) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
   if (path === "/admin/dashboard" && !userIsAuthenticated) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
@@ -787,6 +955,25 @@ function App() {
         isUserAuthenticated={userIsAuthenticated}
         onLogout={handleLogout}
         userRole={currentUser?.role}
+      />
+    );
+  }
+  if (path === "/my-tickets") {
+    if (currentUser?.role !== "employee") {
+      return (
+        <AccessDeniedPage
+          onBack={() => navigate("/", true)}
+          title="Employee access required"
+          description="My submitted tickets is available to employee accounts."
+        />
+      );
+    }
+    return (
+      <DashboardPage
+        isUserAuthenticated={userIsAuthenticated}
+        onLogout={handleLogout}
+        currentUserRole={currentUser.role}
+        currentPath={path}
       />
     );
   }
@@ -845,6 +1032,7 @@ function App() {
       isUserAuthenticated={userIsAuthenticated}
       onLogout={handleLogout}
       currentUserRole={currentUser?.role}
+      currentPath={path}
     />
   );
 }
