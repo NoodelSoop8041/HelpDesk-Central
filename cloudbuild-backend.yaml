@@ -14,10 +14,11 @@ steps:
     '--image', 'gcr.io/$PROJECT_ID/helpdesk-backend:$SHORT_SHA',
     '--platform', 'managed',
     '--region', 'us-central1',
-    '--allow-unauthenticated',
     '--port', '8080',
     '--update-env-vars',
-    'CORS_ORIGINS=https://helpdesk-frontend-1004901622672.us-central1.run.app'
+    'CORS_ORIGINS=https://helpdesk-frontend-1004901622672.us-central1.run.app',
+    '--update-secrets',
+    'DATABASE_URL=$_DATABASE_URL_SECRET:latest,JWT_SECRET_KEY=$_JWT_SECRET_KEY_SECRET:latest'
  ]
 
 options:

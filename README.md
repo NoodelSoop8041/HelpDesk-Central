@@ -277,40 +277,41 @@ HelpDesk Central has been manually deployed to Google Cloud Run as part of the U
 - **Backend Cloud Build file:** `cloudbuild-backend.yaml`
 - **Frontend Cloud Build file:** `cloudbuild-frontend.yaml`
 
-The frontend and backend service URLs have been obtained. The container images now use Cloud Run's `PORT` variable (8080 by default), and the frontend build embeds `VITE_API_URL=https://helpdesk-backend-1004901622672.us-central1.run.app`. Backend CORS is configured for `https://helpdesk-frontend-1004901622672.us-central1.run.app`.
+The backend uses `PORT` (8080 by default) and runs `python -m app.migrate` before Uvicorn. A missing `DATABASE_URL`, failed database connection, or migration error stops startup; migrations are not silently skipped. `DATABASE_URL` must be a SQLAlchemy URL using the installed `psycopg` driver, normally `postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE`. SQLite remains supported for local development and tests. The repository does not identify a production database host or Cloud SQL instance connection name.
 
-After configuring the Google Cloud project and required secrets, submit the existing Cloud Build configurations:
+The application does not require `JWT_SECRET_KEY` to import or start, but login and token-authenticated requests fail with HTTP 503 unless it is configured with at least 32 characters. Keep the existing production key when updating the service so current tokens are not invalidated. The frontend build embeds `VITE_API_URL=https://helpdesk-backend-1004901622672.us-central1.run.app`. Backend CORS is configured for `https://helpdesk-frontend-1004901622672.us-central1.run.app`.
+
+Create or verify Secret Manager secrets for the database URL and JWT signing key. The secret resource names must be passed as Cloud Build substitutions; the deployment file contains no credential values. The Cloud Run runtime service account (not merely the Cloud Build service account) needs `roles/secretmanager.secretAccessor` on both secrets. The Cloud Build service account needs permission to push to the configured image registry, `roles/run.admin`, and `roles/iam.serviceAccountUser` on the selected Cloud Run runtime service account.
 
 ```powershell
-gcloud builds submit --project <PROJECT_ID> --config cloudbuild-backend.yaml .
-gcloud builds submit --project <PROJECT_ID> --config cloudbuild-frontend.yaml .
+gcloud builds submit --project tactical-runway-515604-i6 `
+  --substitutions=_DATABASE_URL_SECRET=YOUR_EXISTING_DATABASE_URL_SECRET,_JWT_SECRET_KEY_SECRET=YOUR_EXISTING_JWT_SECRET `
+  --config cloudbuild-backend.yaml .
+gcloud builds submit --project tactical-runway-515604-i6 --config cloudbuild-frontend.yaml .
 ```
 
-The backend Cloud Run service also requires `DATABASE_URL` and `JWT_SECRET_KEY`. Supply existing values from Google Secret Manager rather than placing credentials in source control:
+The substitution values above are Secret Manager **secret names**, not secret values. If the secrets do not exist, have an authorized operator create them using the existing production database URL and JWT key; do not generate or replace a production JWT key without confirming token and key-rotation impact.
+
+For a Cloud SQL PostgreSQL database, no instance details are currently recorded in this repository. Before deployment, obtain its exact `PROJECT:REGION:INSTANCE` connection name, database name, user, and the existing Cloud Run runtime service account. Grant that service account `roles/cloudsql.client` on the project and attach the instance to the service. Store a URL such as `postgresql+psycopg://USER:PASSWORD@/DATABASE?host=/cloudsql/PROJECT:REGION:INSTANCE` as the `DATABASE_URL` secret (URL-encode special characters in credentials). If the database is a directly reachable PostgreSQL service instead, use its host and port in the normal URL and do not attach Cloud SQL.
+
+Only when Cloud SQL is confirmed, attach the known instance:
 
 ```powershell
 gcloud run services update helpdesk-backend `
   --region us-central1 `
-  --update-secrets DATABASE_URL=<DATABASE_URL_SECRET>:latest `
-  --update-secrets JWT_SECRET_KEY=<JWT_SECRET_KEY_SECRET>:latest
+  --add-cloudsql-instances PROJECT:REGION:INSTANCE
 ```
 
-If the database is Cloud SQL, attach the existing instance and use the corresponding Unix-socket PostgreSQL URL:
+The backend Cloud Build configuration does not set `--allow-unauthenticated` and therefore does not attempt to modify service IAM during deployment. This avoids the reported IAM-policy update failure and preserves existing service access. Since browser requests go directly to the API, Cloud Run must allow unauthenticated invocation for the frontend architecture to work; that makes the service network-accessible, while application authentication/authorization still protects protected API operations. Do not grant `allUsers` automatically. If invocation is currently blocked, an authorized administrator must decide whether to add the service-level `roles/run.invoker` binding for `allUsers`. The deploying principal needs Cloud Run deployment permissions; changing IAM policy requires permission to set the service IAM policy and must be approved separately.
 
-```powershell
-gcloud run services update helpdesk-backend `
-  --region us-central1 `
-  --add-cloudsql-instances <PROJECT_ID>:us-central1:<INSTANCE_NAME>
-```
-
-Verify both services after deployment:
+After deployment, verify both service endpoints and the browser-to-API CORS origin:
 
 ```powershell
 curl.exe https://helpdesk-backend-1004901622672.us-central1.run.app/health
 curl.exe -I https://helpdesk-frontend-1004901622672.us-central1.run.app/
 ```
 
-The frontend and API are intended to be browser-accessible, so the application currently uses public unauthenticated Cloud Run ingress. Authentication still protects backend operations, but public ingress should be retained only if the browser-based architecture requires it.
+No Google Cloud credentials were available during local validation, so these steps do not claim that production secrets, database connectivity, Cloud SQL attachment, IAM, or service health have been verified in Google Cloud.
 
 ## AI-Assisted Development
 
@@ -324,7 +325,6 @@ AI-generated suggestions were reviewed and tested where applicable. Implementati
 ## Known Limitations
 
 - Ticket viewing and management remain intentionally basic for the MVP.
-- Ticket endpoints are not yet protected by authentication-based authorization.
 - Full Google Cloud application functionality has not yet been verified.
 - Production database connectivity and frontend-to-backend integration require additional verification.
 - The current frontend token storage approach uses `sessionStorage` and is not suitable for a security-sensitive production environment without additional protections.
