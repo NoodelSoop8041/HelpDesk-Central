@@ -168,6 +168,17 @@ export async function getTickets() {
   return tickets;
 }
 
+export async function getTicket(ticketId) {
+  if (!Number.isSafeInteger(ticketId) || ticketId < 1) {
+    throw new Error("A valid ticket ID is required.");
+  }
+  const ticket = await request(`/api/tickets/${ticketId}`);
+  if (!ticket || typeof ticket !== "object" || Array.isArray(ticket)) {
+    throw new Error("The API returned an unexpected ticket.");
+  }
+  return ticket;
+}
+
 export async function getCurrentUser() {
   const user = await request("/api/auth/me");
   if (

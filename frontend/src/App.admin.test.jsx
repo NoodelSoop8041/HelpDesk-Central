@@ -168,6 +168,9 @@ describe("administrator user management routing and navigation", () => {
           return apiResponse([]);
         }
         if (url.endsWith("/api/tickets/stats")) {
+          if (role === "employee") {
+            return apiResponse({ detail: "Insufficient permissions." }, 403);
+          }
           return apiResponse({
             total_tickets: 0,
             open_tickets: 0,
@@ -180,8 +183,11 @@ describe("administrator user management routing and navigation", () => {
 
       render(<App />);
 
-      expect(await screen.findByRole("heading", { name: "Dashboard" }))
-        .toBeInTheDocument();
+      expect(
+        await screen.findByRole("heading", {
+          name: role === "employee" ? "My submitted tickets" : "Dashboard",
+        }),
+      ).toBeInTheDocument();
       const managementLink = screen.queryByRole("link", {
         name: "User management",
       });
