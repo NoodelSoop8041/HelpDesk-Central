@@ -273,11 +273,44 @@ HelpDesk Central has been manually deployed to Google Cloud Run as part of the U
 
 - **Deployment platform:** Google Cloud Run
 - **Region:** `us-central1`
-- **Deployment approach:** Manual deployment using Google Cloud CLI and Cloud Run source deployment
+- **Deployment approach:** Docker image builds through Google Cloud Build, then deployment to the existing Cloud Run services
+- **Backend Cloud Build file:** `cloudbuild-backend.yaml`
+- **Frontend Cloud Build file:** `cloudbuild-frontend.yaml`
 
-The frontend and backend services have been deployed and their service URLs obtained. However, full application functionality in the cloud environment has not yet been verified. Database connectivity, API configuration, and frontend-to-backend communication may require additional configuration and troubleshooting.
+The frontend and backend service URLs have been obtained. The container images now use Cloud Run's `PORT` variable (8080 by default), and the frontend build embeds `VITE_API_URL=https://helpdesk-backend-1004901622672.us-central1.run.app`. Backend CORS is configured for `https://helpdesk-frontend-1004901622672.us-central1.run.app`.
 
-This deployment represents a manual deployment attempt for the MVP and does not represent a completed automated CI/CD deployment.
+After configuring the Google Cloud project and required secrets, submit the existing Cloud Build configurations:
+
+```powershell
+gcloud builds submit --project <PROJECT_ID> --config cloudbuild-backend.yaml .
+gcloud builds submit --project <PROJECT_ID> --config cloudbuild-frontend.yaml .
+```
+
+The backend Cloud Run service also requires `DATABASE_URL` and `JWT_SECRET_KEY`. Supply existing values from Google Secret Manager rather than placing credentials in source control:
+
+```powershell
+gcloud run services update helpdesk-backend `
+  --region us-central1 `
+  --update-secrets DATABASE_URL=<DATABASE_URL_SECRET>:latest `
+  --update-secrets JWT_SECRET_KEY=<JWT_SECRET_KEY_SECRET>:latest
+```
+
+If the database is Cloud SQL, attach the existing instance and use the corresponding Unix-socket PostgreSQL URL:
+
+```powershell
+gcloud run services update helpdesk-backend `
+  --region us-central1 `
+  --add-cloudsql-instances <PROJECT_ID>:us-central1:<INSTANCE_NAME>
+```
+
+Verify both services after deployment:
+
+```powershell
+curl.exe https://helpdesk-backend-1004901622672.us-central1.run.app/health
+curl.exe -I https://helpdesk-frontend-1004901622672.us-central1.run.app/
+```
+
+The frontend and API are intended to be browser-accessible, so the application currently uses public unauthenticated Cloud Run ingress. Authentication still protects backend operations, but public ingress should be retained only if the browser-based architecture requires it.
 
 ## AI-Assisted Development
 
